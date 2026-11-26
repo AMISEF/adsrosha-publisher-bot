@@ -1,2 +1,7 @@
 .tgcloud/
 node_modules/
+.env
+.env.*
+*.log
+graphify-out/
+.graphifyignore

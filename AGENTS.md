@@ -152,3 +152,19 @@ The platform manages the bot's webhook for you, derived from your deployed
 `handlers/*`, and refreshes it on `push`. If it ever drifts — e.g. someone called
 `setWebhook` with the raw bot token — `npx tgcloud webhook` shows the mismatch and
 `npx tgcloud webhook sync` repairs it.
+
+## This project's conventions
+
+- **All SQL is raw** (`lib/services/db.js` → `db.run/all/get` with `:name` params), so the same
+  code runs on the platform and on the local `node:sqlite` mock in `tests/sdk-mock/`.
+  Raw rows are not converted: booleans are 0/1, JSON columns are strings (use `parseJson`).
+  The column `key` in `setting_values` must be quoted: `"key"`.
+- **No transactions on this platform** (`BEGIN` is refused, one statement per call). Money moves
+  only through `lib/services/ledger.js#post`, which inserts all legs in one guarded statement.
+- **Forms** live in the `sessions` table (`c.setState / c.claimState`); confirm buttons must use
+  `claimState` so a double tap acts once.
+- **Every Bot API call goes through `lib/tg/io.js`.** `--ctx '{ test: true }'` records calls instead
+  of sending them.
+- Callback data prefixes starting with `A` are admin-only (enforced in `lib/bot/app.js`); owner-only
+  routes pass `{ owner: true }`. The owner is fixed in `lib/config.js`.
+- Run `npm test` before every `tgcloud push`.
