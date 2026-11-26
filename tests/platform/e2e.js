@@ -89,11 +89,17 @@ export default async function () {
     ok('5 overdraw refused', /موجودی کافی نیست/.test(txt(c)), txt(c));
     await send(A, '✖️ انصراف');
 
-    // 6. charity
-    await send(A, '🕌 خیریه');
-    await send(A, '0.5');
+    // 6. removed features: Charity and Check are gone everywhere
+    c = await send(A, '💳 امور مالی');
+    ok('6 finance menu has no charity/check', !/خیریه|📝 چک/.test(JSON.stringify(c)), JSON.stringify(c));
+    for (const gone of ['🕌 خیریه', '📝 چک']) {
+      c = await send(A, gone);
+      ok(`6 ${gone} not handled`, /متوجه نشدم/.test(txt(c)), txt(c));
+    }
     c = await press(A, 'uC:ok');
-    ok('6 charity', /اهدا انجام شد/.test(txt(c)) && (await bal(A.id)) === 17_000_000, txt(c));
+    ok('6 old charity button dead', /منقضی/.test(toast(c)), toast(c));
+    c = await send(A, '/help');
+    ok('6 help has no charity', !/خیریه/.test(txt(c)), txt(c));
 
     // 7. withdraw: hold → approve
     c = await send(A, '🏧 برداشت وجه');
@@ -102,7 +108,7 @@ export default async function () {
     c = await send(A, 'bad');
     ok('7 bad address refused', /معتبر نیست/.test(txt(c)), txt(c));
     await send(A, 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE');
-    await send(A, '10');
+    await send(A, '10.5');
     c = await press(A, 'uW:ok');
     ok('7 withdraw request + admin notified', /درخواست برداشت ثبت شد/.test(txt(c)) && c.some((x) => x.chat_id === OWNER.id), txt(c));
     ok('7 funds held', (await bal(A.id)) === 7_000_000, await bal(A.id));
@@ -174,7 +180,7 @@ export default async function () {
 
     // 12. history and ledger integrity: every posted tx sums to zero
     c = await send(A, '📑 سوابق');
-    ok('12 history lists tx', /انتقال وجه/.test(txt(c)) && /خیریه/.test(txt(c)), txt(c));
+    ok('12 history lists tx', /انتقال وجه/.test(txt(c)) && !/خیریه/.test(txt(c)), txt(c));
     const bad = await all(`SELECT tx_id, SUM(amount) AS s FROM ledger_entries GROUP BY tx_id HAVING s != 0`);
     ok('12 ledger balanced', bad.length === 0, JSON.stringify(bad));
     c = await send(A, 'random text');
@@ -217,7 +223,7 @@ async function cleanup(ownerExisted, prevAddr, addrKey) {
     await run(`DELETE FROM users WHERE id IN (${u.sql})`, u.params);
   }
   // failed txs created by test users that never got entries
-  await run(`DELETE FROM ledger_txs WHERE idempotency_key LIKE 'transfer:99000000%' OR idempotency_key LIKE 'charity:99000000%' OR idempotency_key LIKE 'adjust:814256165:%'`);
+  await run(`DELETE FROM ledger_txs WHERE idempotency_key LIKE 'transfer:99000000%' OR idempotency_key LIKE 'adjust:814256165:%'`);
   const all3 = inList([...TEST_IDS, OWNER.id], 's');
   await run(`DELETE FROM sessions WHERE tg_id IN (${all3.sql})`, all3.params);
   await run(`DELETE FROM admins WHERE tg_id IN (${tg.sql})`, tg.params);

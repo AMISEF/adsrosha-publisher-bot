@@ -122,13 +122,14 @@ test('ledger: recovers a tx that stopped after claiming its key', async () => {
   assert.equal(tx.status, 'posted');
 });
 
-test('wallet: charity and history', async () => {
+test('wallet: history', async () => {
   const a = await mkUser(2501);
+  const b = await mkUser(2502);
   await credit(a, 3_000_000, 'c1');
-  await wallet.donate(a, 1_000_000, 'd1');
-  assert.equal(await ledger.systemBalance('platform:charity'), 1_000_000);
+  await wallet.transfer(a, b, 1_000_000, 't1');
+  assert.equal(wallet.donate, undefined);
   const h = await ledger.history(a.id, { limit: 10 });
-  assert.deepEqual(h.map((r) => [r.kind, r.amount]), [['charity', -1_000_000], ['admin_adjust', 3_000_000]]);
+  assert.deepEqual(h.map((r) => [r.kind, r.amount]), [['transfer', -1_000_000], ['admin_adjust', 3_000_000]]);
   assert.equal(await ledger.historyCount(a.id), 2);
   // negative admin adjustment beyond balance fails
   await assert.rejects(wallet.adminAdjust({ adminTgId: OWNER, user: a, amount: -5_000_000, reason: 'x', idempotencyKey: 'neg' }), InsufficientFunds);

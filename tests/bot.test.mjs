@@ -125,7 +125,7 @@ test('referral deep link attaches the referrer once', async () => {
 
 test('menus render: profile, help, support, finance, balance, rate board, ads, history, settings', async () => {
   await send(ALI, '/start');
-  for (const b of [B.PROFILE, B.HELP, B.SUPPORT, B.FINANCE, B.BALANCE, B.RATE_BOARD, B.AD_STATUS, B.AD_MEMBER, B.AD_TOP, B.HISTORY, B.SETTINGS, B.MY_REQUESTS, B.TOOLBOX, B.CHECK, B.MEDIA]) {
+  for (const b of [B.PROFILE, B.HELP, B.SUPPORT, B.FINANCE, B.BALANCE, B.RATE_BOARD, B.AD_STATUS, B.AD_MEMBER, B.AD_TOP, B.HISTORY, B.SETTINGS, B.MY_REQUESTS, B.TOOLBOX, B.MEDIA]) {
     const out = await send(ALI, b);
     assert.ok(out.length >= 1, `no reply for ${b}`);
     assert.doesNotMatch(texts(out), /خطای موقت/, `error for ${b}`);
@@ -220,15 +220,18 @@ test('menu button or cancel mid-form abandons the form', async () => {
   const r = await send(ALI, B.PROFILE);
   assert.match(texts(r), /پروفایل من/);
   assert.match(texts(await send(ALI, '12345')), /متوجه نشدم/);
-  await send(ALI, B.CHARITY);
+  await send(ALI, B.TRANSFER);
   assert.match(texts(await send(ALI, B.CANCEL)), /لغو شد/);
-  await send(ALI, B.CHARITY);
-  await send(ALI, '1');
-  assert.match(texts(await press(ALI, 'uC:ok')), /اهدا انجام شد/);
-  assert.equal((await balanceOf(ALI)).main, 4_000_000);
+  assert.equal((await balanceOf(ALI)).main, 5_000_000);
   // a photo where text is expected
-  await send(ALI, B.CHARITY);
+  await send(ALI, B.TRANSFER);
   assert.match(texts(await send(ALI, null, { photo: [{ file_id: 'x' }] })), /به صورت متن/);
+  // removed features are really gone
+  await send(ALI, B.CANCEL);
+  for (const gone of ['🕌 خیریه', '📝 چک']) assert.match(texts(await send(ALI, gone)), /متوجه نشدم/);
+  assert.match(answers(await press(ALI, 'uC:ok')).at(0).params.text, /منقضی/);
+  const fin = await send(ALI, B.FINANCE);
+  assert.ok(!kbButtons(fin.at(-1)).some((b) => /خیریه|چک/.test(b)));
 });
 
 test('withdraw: request holds funds, admins notified, approve pays out with fee', async () => {

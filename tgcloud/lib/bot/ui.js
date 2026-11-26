@@ -28,8 +28,6 @@ export const B = {
   WITHDRAW: '🏧 برداشت وجه',
   RATE_BOARD: '📈 تابلوی نرخ‌ها',
   MY_REQUESTS: '🧾 درخواست‌های من',
-  CHARITY: '🕌 خیریه',
-  CHECK: '📝 چک',
   // ad types
   AD_MEMBER: '👥 ممبری',
   AD_VIEW: '👁 ویویی',
@@ -67,7 +65,6 @@ export function financeKb() {
     [B.TRANSFER, B.BALANCE],
     [B.DEPOSIT, B.WITHDRAW],
     [B.RATE_BOARD, B.MY_REQUESTS],
-    [B.CHARITY, B.CHECK],
     [B.BACK],
   ]);
 }

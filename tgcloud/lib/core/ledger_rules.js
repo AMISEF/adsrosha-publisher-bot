@@ -9,7 +9,6 @@ export const USER_ACCOUNT_KINDS = [USER_MAIN, USER_PENDING, USER_LOCKED];
 // System accounts: code → [description, allowNegative]
 export const SYSTEM_ACCOUNTS = {
   'platform:revenue': ['درآمد پلتفرم', false],
-  'platform:charity': ['صندوق خیریه', false],
   'platform:adjustments': ['اصلاحات دستی ادمین', true],
   'external:tron': ['ورود و خروج پول روی TRON', true],
   'external:bep20': ['ورود و خروج پول روی BEP20', true],

@@ -53,7 +53,6 @@ function helpText() {
         '💸 انتقال وجه: انتقال آنی به کاربر دیگر ربات',
         '💵 واریز: شارژ کیف پول با USDT (TRC20 / BEP20)',
         '🏧 برداشت: انتقال موجودی به کیف پول شخصی',
-        '🕌 خیریه: اهدا به صندوق خیریه',
       ].join('\n'),
     ),
     msg(
@@ -185,5 +184,4 @@ export function register(r) {
   r.button(B.AD_TOP, top);
   r.button(B.TOOLBOX, comingSoon);
   r.button(B.MEDIA, comingSoon);
-  r.button(B.CHECK, comingSoon);
 }

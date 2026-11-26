@@ -1,4 +1,4 @@
-// Wallet operations built on the ledger: balances, transfers, charity, admin adjustments.
+// Wallet operations built on the ledger: balances, transfers, admin adjustments.
 
 import { USER_LOCKED, USER_MAIN, USER_PENDING, transferLegs } from '../core/ledger_rules.js';
 import { audit } from './audit.js';
@@ -27,18 +27,6 @@ export async function transfer(sender, recipient, amount, idempotencyKey) {
     description: `انتقال از ${sender.tg_id} به ${recipient.tg_id}`,
     createdByUserId: sender.id,
     meta: { from: sender.tg_id, to: recipient.tg_id },
-  });
-}
-
-export async function donate(user, amount, idempotencyKey) {
-  const src = await ledger.userAccountId(user.id, USER_MAIN);
-  const charity = await ledger.systemAccountId('platform:charity');
-  return ledger.post({
-    kind: 'charity',
-    legs: transferLegs(src, charity, amount),
-    idempotencyKey,
-    description: `خیریه از ${user.tg_id}`,
-    createdByUserId: user.id,
   });
 }
 

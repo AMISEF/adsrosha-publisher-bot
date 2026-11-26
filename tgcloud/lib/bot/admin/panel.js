@@ -59,7 +59,6 @@ async function stats(c) {
         row('در انتظار', formatUsdt(s.pending)),
         row('رزرو شده', formatUsdt(s.locked)),
         row('درآمد پلتفرم', `<b>${formatUsdt(s.revenue)}</b>`),
-        row('صندوق خیریه', formatUsdt(s.charity)),
         row('تعداد تراکنش‌ها', num(s.transactions)),
       ].join('\n'),
       ['<b>🏦 درخواست‌های در انتظار</b>', row('واریز', num(s.pendingDeposits)), row('برداشت', num(s.pendingWithdrawals))].join('\n'),

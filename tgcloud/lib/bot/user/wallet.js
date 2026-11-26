@@ -1,4 +1,4 @@
-// Finance: balance, history, transfer, charity, rate board.
+// Finance: balance, history, transfer, rate board.
 
 import { AD_TYPES } from '../../core/adtypes.js';
 import { atUsername, esc, faDateTime, fullName } from '../../core/format.js';
@@ -8,13 +8,12 @@ import { PAGE_SIZE } from '../../config.js';
 import { DuplicateTransaction, history, historyCount } from '../../services/ledger.js';
 import { getSetting } from '../../services/settings.js';
 import { findUser, getByTgId } from '../../services/users.js';
-import { balances, donate, transfer } from '../../services/wallet.js';
+import { balances, transfer } from '../../services/wallet.js';
 import { B, T, cancelKb, confirmKb, financeKb, hint, ikb, msg, pagerRow, pickUserKb, row, title } from '../ui.js';
 import { showMain } from './menu.js';
 
 export const TX_LABELS = {
   transfer: '💸 انتقال وجه',
-  charity: '🕌 خیریه',
   admin_adjust: '🛠 اصلاح ادمین',
   deposit: '💵 واریز',
   withdraw: '🏧 برداشت',
@@ -221,69 +220,6 @@ async function transferConfirm(c, [answer]) {
   );
 }
 
-// ---------------------------------------------------------------- charity
-
-async function charityStart(c) {
-  const bal = await balances(c.user.id);
-  if (bal.main <= 0) {
-    await c.reply(msg(title('🕌', 'خیریه'), '😕 موجودی قابل استفاده ندارید.'), { reply_markup: financeKb() });
-    return;
-  }
-  await c.setState('charity.amount', {});
-  await c.reply(
-    msg(
-      title('🕌', 'خیریه'),
-      'مبلغی که می‌خواهید به صندوق خیریه اهدا کنید را به USDT وارد کنید:',
-      row('💰 موجودی قابل استفاده', `<b>${formatUsdt(bal.main)}</b>`),
-      hint('هر مبلغی، هرچقدر کوچک، ارزشمند است 🤍'),
-    ),
-    { reply_markup: cancelKb('مبلغ به USDT') },
-  );
-}
-
-async function charityAmount(c) {
-  let amount;
-  try {
-    amount = parseUsdt(c.message.text || '', { allowZero: false });
-  } catch (e) {
-    if (!(e instanceof MoneyError)) throw e;
-    await c.reply(`⚠️ ${e.message}. دوباره وارد کنید.`);
-    return;
-  }
-  const bal = await balances(c.user.id);
-  if (amount > bal.main) {
-    await c.reply(msg('😕 موجودی کافی نیست.', row('💰 موجودی شما', formatUsdt(bal.main)), 'مبلغ کمتری وارد کنید.'));
-    return;
-  }
-  await c.setState('charity.confirm', { amount, key: `charity:${c.user.tg_id}:${crypto.randomUUID()}` });
-  await c.reply(msg(title('🧾', 'تایید اهدا'), row('💵 مبلغ', `<b>${formatUsdt(amount)}</b>`), '❓ آیا اهدا را تایید می‌کنید؟'), {
-    reply_markup: confirmKb('uC:ok', 'uC:no'),
-  });
-}
-
-async function charityConfirm(c, [answer]) {
-  const data = await c.claimState('charity.confirm');
-  if (!data) {
-    await c.toast(T.EXPIRED, true);
-    return;
-  }
-  await c.toast();
-  if (answer !== 'ok') {
-    await c.show('❌ اهدا لغو شد.');
-    await showMain(c);
-    return;
-  }
-  try {
-    await donate(c.user, data.amount, data.key);
-  } catch (e) {
-    if (e instanceof InsufficientFunds) return c.show('❌ موجودی کافی نیست.');
-    if (e instanceof DuplicateTransaction) return c.show('ℹ️ این اهدا قبلاً ثبت شده است.');
-    throw e;
-  }
-  await c.show(msg(title('✅', 'اهدا انجام شد'), `${formatUsdt(data.amount)} به صندوق خیریه اهدا شد.`, 'از همراهی شما سپاسگزاریم 🤍'));
-  await showMain(c);
-}
-
 // ---------------------------------------------------------------- rate board
 
 async function rateBoard(c) {
@@ -315,10 +251,6 @@ export function register(r) {
   r.state('transfer.amount', transferAmount);
   r.state('transfer.confirm', (c) => c.reply('👆 لطفاً با دکمه‌های «تایید» یا «انصراف» پیام بالا پاسخ دهید.'));
   r.callback('uT', transferConfirm);
-  r.button(B.CHARITY, charityStart);
-  r.state('charity.amount', charityAmount);
-  r.state('charity.confirm', (c) => c.reply('👆 لطفاً با دکمه‌های «تایید» یا «انصراف» پیام بالا پاسخ دهید.'));
-  r.callback('uC', charityConfirm);
   r.button(B.RATE_BOARD, rateBoard);
 }
 

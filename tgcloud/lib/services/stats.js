@@ -36,7 +36,6 @@ export async function overview() {
     pending: bal.pending || 0,
     locked: bal.locked || 0,
     revenue: bal['platform:revenue'] || 0,
-    charity: bal['platform:charity'] || 0,
     pendingDeposits: Number(pending?.dep || 0),
     pendingWithdrawals: Number(pending?.wd || 0),
     transactions: Number(tx?.n || 0),
