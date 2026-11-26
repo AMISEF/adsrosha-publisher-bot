@@ -1,0 +1,7 @@
+aiogram>=3.13,<4
+SQLAlchemy[asyncio]>=2.0.30,<2.1
+asyncpg>=0.29
+redis>=5.0
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
+tzdata>=2024.1
