@@ -60,6 +60,34 @@ export function num(n) {
   return Number(n || 0).toLocaleString('en-US');
 }
 
+const FA_MAP = { 0: '۰', 1: '۱', 2: '۲', 3: '۳', 4: '۴', 5: '۵', 6: '۶', 7: '۷', 8: '۸', 9: '۹', ',': '٬', '.': '٫', '%': '٪' };
+
+/** Persian digits and separators. Display only: never for IDs, addresses, hashes or links. */
+export function fa(value) {
+  const s = typeof value === 'number' && Number.isInteger(value) ? value.toLocaleString('en-US') : String(value ?? '');
+  return s.replace(/[0-9,.%]/g, (ch) => FA_MAP[ch]);
+}
+
+/** 12_500_000 → '۱۲٫۵۰ تتر' */
+export function usdtFa(micro) {
+  const n = Math.trunc(Number(micro) || 0);
+  const abs = Math.abs(n);
+  const whole = Math.floor(abs / 1_000_000);
+  const frac = String(abs % 1_000_000).padStart(6, '0').replace(/0+$/, '').padEnd(2, '0');
+  return `${n < 0 ? '−' : ''}${fa(`${whole.toLocaleString('en-US')}.${frac}`)} تتر`;
+}
+
+export function percent(done, total) {
+  return total <= 0 ? 0 : Math.min(100, Math.floor((done * 100) / total));
+}
+
+/** ▰▰▰▰▱▱▱▱▱▱ ۴۰٪ */
+export function bar(done, total, width = 10) {
+  const p = percent(done, total);
+  const filled = Math.round((p * width) / 100);
+  return '▰'.repeat(filled) + '▱'.repeat(width - filled) + ` ${fa(p)}٪`;
+}
+
 /** Truncate a label for inline buttons. */
 export function clip(text, max = 60) {
   const s = String(text ?? '');

@@ -12,6 +12,8 @@ export const SYSTEM_ACCOUNTS = {
   'platform:adjustments': ['اصلاحات دستی ادمین', true],
   'external:tron': ['ورود و خروج پول روی TRON', true],
   'external:bep20': ['ورود و خروج پول روی BEP20', true],
+  'network:payouts': ['پرداخت به نمایش‌دهنده‌ها از محل فروش', true],
+  'platform:penalties': ['جریمه‌های لفت', false],
 };
 
 export class LedgerError extends Error {}

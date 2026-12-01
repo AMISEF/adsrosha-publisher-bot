@@ -24,6 +24,7 @@ export function requestText(req, user = null, { forAdmin = false } = {}) {
     lines.push(row('🧾 کارمزد', formatUsdt(req.fee), ''));
     lines.push(row('📥 مبلغ دریافتی', `<b>${formatUsdt(Number(req.amount) - Number(req.fee))}</b>`, ''));
     lines.push(row('🏦 آدرس مقصد', `<code>${esc(req.address)}</code>`, ''));
+    if (req.txid) lines.push(row('🔗 کد تراکنش', `<code>${esc(req.txid)}</code>`, ''));
   } else {
     lines.push(row('🔗 TXID', `<code>${esc(req.txid)}</code>`, ''));
   }
@@ -53,6 +54,11 @@ export function adminRequestKb(req) {
     ],
     [['👤 پرونده کاربر', `Au:${req.tg_id}`]],
   ]);
+}
+
+/** A short notice to every admin (a new item in a review queue). Failures are ignored. */
+export async function notifyAdminsText(io, text, markup = null) {
+  for (const id of await adminIds()) await io.trySend(id, text, markup ? { reply_markup: markup } : {});
 }
 
 /** Tell every admin about a new request, with approve/reject buttons. */

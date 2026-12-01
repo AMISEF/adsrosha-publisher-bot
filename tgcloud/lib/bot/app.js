@@ -20,6 +20,13 @@ import * as adminUsers from './admin/users.js';
 import * as adminAdmins from './admin/admins.js';
 import * as adminPayments from './admin/payments.js';
 import * as broadcast from './admin/broadcast.js';
+import * as mediaScreens from './user/media.js';
+import * as ads from './user/ads.js';
+import * as network from './admin/network.js';
+import { parseLinkName, memberChange } from '../core/phase1.js';
+import { getMedia } from '../services/media.js';
+import { recordJoin, recordLeave } from '../services/network.js';
+import { maybeRunJobs, runJobs } from '../services/jobs.js';
 
 const commands = new Map();
 const buttons = new Map();
@@ -33,7 +40,17 @@ const router = {
   callback: (prefix, fn, opts = {}) => callbacks.set(prefix, { fn, opts: { admin: prefix.startsWith('A'), ...opts } }),
 };
 
-for (const mod of [menu, wallet, userPayments, panel, adminSettings, adminUsers, adminAdmins, adminPayments, broadcast]) mod.register(router);
+for (const mod of [menu, mediaScreens, ads, wallet, userPayments, panel, network, adminSettings, adminUsers, adminAdmins, adminPayments, broadcast]) mod.register(router);
+
+// Owner tool: run the background jobs now (release held earnings, re-check members, send the outbox).
+router.command(
+  'jobs',
+  async (c) => {
+    const r = await runJobs(c.io, { force: true });
+    await c.reply(msg(title('⚙️', 'کارهای پس‌زمینه'), [`🔓 آزادسازی: ${r.released}`, `🔁 چک مجدد عضویت: ${r.rechecked}`, `📤 ارسال به تبلیغ‌دهنده: ${r.sent}`].join('\n')));
+  },
+  { owner: true },
+);
 
 // Owner tool: publish the command menu and bot description.
 router.command(
@@ -53,6 +70,12 @@ function allowed(c, opts) {
 }
 
 const result = (io) => (io.test ? io.calls : undefined);
+
+let cachedBotId = null;
+async function botId(io) {
+  if (!cachedBotId) cachedBotId = (await io.call('getMe')).id;
+  return cachedBotId;
+}
 
 // ---------------------------------------------------------------- messages
 
@@ -127,6 +150,39 @@ export async function handleMessage(message, ctx = {}) {
     }
     await io.trySend(chatId, T.ERROR, c ? { reply_markup: mainKb(c.isAdmin) } : {});
   }
+  await maybeRunJobs(io);
+  return result(io);
+}
+
+// ---------------------------------------------------------------- channel members
+
+/**
+ * Joins through a publisher's invite link are credited; leaves take back held earnings.
+ * People joining an advertiser's channel are not registered as bot users.
+ */
+export async function handleChatMember(update, ctx = {}) {
+  const io = createIo({ test: ctx?.test === true });
+  if (!update?.chat || update.chat.type !== 'channel' || !update.new_chat_member?.user) return result(io);
+  if (update.new_chat_member.user.is_bot) return result(io);
+  if (!(await claimUpdate(ctx?.update?.update_id))) return result(io);
+  const userId = update.new_chat_member.user.id;
+  try {
+    const change = memberChange(update.old_chat_member, update.new_chat_member);
+    if (change === 'join') {
+      // Only links this bot created count (a channel admin could name their own link the same way).
+      const link = update.invite_link;
+      const parsed = link && link.creator?.id === (await botId(io)) ? parseLinkName(link.name) : null;
+      if (parsed) {
+        const media = await getMedia(parsed[0]);
+        if (media) await recordJoin({ campaignId: parsed[1], userTgId: userId, media, chatId: update.chat.id, via: 'link' });
+      }
+    } else if (change === 'leave') {
+      await recordLeave(update.chat.id, userId);
+    }
+  } catch (e) {
+    console.error('chat_member failed', e?.stack || e);
+  }
+  await maybeRunJobs(io);
   return result(io);
 }
 
@@ -163,6 +219,7 @@ export async function handleCallback(cb, ctx = {}) {
   } finally {
     if (c && !c.answered) await c.toast();
   }
+  await maybeRunJobs(io);
   return result(io);
 }
 

@@ -17,10 +17,13 @@ export const users = table('users', {
   notify: boolean('notify').notNull().default(true),
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   lastSeenAt: integer('last_seen_at').notNull().default(sql`(unixepoch())`),
+  isFounding: boolean('is_founding').notNull().default(false), // phase 1: founding publisher
+  source: text('source'), // phase 1: first-touch campaign (start=src_<code>) or 'referral'
 }, (t) => ({
   referrerIdx: index('idx_users_referrer').on(t.referrerId),
   usernameIdx: index('idx_users_username').on(sql`lower(${t.username})`),
   createdIdx: index('idx_users_created').on(t.createdAt),
+  sourceIdx: index('idx_users_source').on(t.source),
 }));
 
 // Bot admins besides the owner (the owner is fixed in lib/config.js).
@@ -151,6 +154,107 @@ export const processedUpdates = table('processed_updates', {
 }, (t) => ({
   createdIdx: index('idx_processed_updates_created').on(t.createdAt),
 }));
+
+// ============================================================ Phase 1: publisher network
+
+// A publisher's channel, bot or proxy server, reviewed by an admin.
+export const media = table('media', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  ownerUserId: integer('owner_user_id').notNull(),
+  kind: text('kind').notNull(), // channel | bot | proxy
+  chatId: integer('chat_id').unique(), // channels only
+  username: text('username'),
+  title: text('title').notNull().default(''),
+  category: text('category').notNull().default(''),
+  members: integer('members').notNull().default(0), // measured (channels)
+  declaredUsers: integer('declared_users').notNull().default(0), // stated by the owner (bots, proxies)
+  apiKey: text('api_key').unique(),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected
+  rejectReason: text('reject_reason').notNull().default(''),
+  approvedAt: integer('approved_at'),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  ownerIdx: index('idx_media_owner').on(t.ownerUserId, t.status),
+  statusIdx: index('idx_media_status').on(t.status, t.id),
+}));
+
+// A campaign run on the publisher network: created by an admin here, or received from the
+// advertiser bot (ext_id = the advertiser's campaign id).
+export const netCampaigns = table('net_campaigns', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  extId: integer('ext_id').unique(),
+  adType: text('ad_type').notNull().default('member'),
+  chatId: integer('chat_id').notNull(),
+  username: text('username'),
+  title: text('title').notNull().default(''),
+  unitPrice: integer('unit_price').notNull().default(0), // advertiser bid: higher runs first
+  quota: integer('quota').notNull().default(0), // joins to deliver (order + refills)
+  delivered: integer('delivered').notNull().default(0),
+  status: text('status').notNull().default('running'), // running | paused | done | cancelled
+  createdBy: integer('created_by'),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  statusIdx: index('idx_net_campaigns_status').on(t.status, t.adType, t.unitPrice),
+  chatIdx: index('idx_net_campaigns_chat').on(t.chatId),
+}));
+
+// One user joining one campaign's channel through one publisher.
+export const joins = table('joins', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  campaignId: integer('campaign_id').notNull(),
+  chatId: integer('chat_id').notNull(),
+  userTgId: integer('user_tg_id').notNull(),
+  mediaId: integer('media_id').notNull(),
+  publisherUserId: integer('publisher_user_id').notNull(),
+  via: text('via').notNull().default('link'), // link | api
+  amount: integer('amount').notNull(), // paid to the publisher (micro-USDT)
+  status: text('status').notNull().default('active'), // active | left
+  released: boolean('released').notNull().default(false),
+  heldUntil: integer('held_until').notNull(),
+  nextCheckAt: integer('next_check_at'),
+  checksDone: integer('checks_done').notNull().default(0),
+  joinedAt: integer('joined_at').notNull().default(sql`(unixepoch())`),
+  leftAt: integer('left_at'),
+}, (t) => ({
+  campaignUser: uniqueIndex('uq_joins_campaign_user').on(t.campaignId, t.userTgId),
+  releaseIdx: index('idx_joins_release').on(t.status, t.released, t.heldUntil),
+  recheckIdx: index('idx_joins_recheck').on(t.status, t.nextCheckAt),
+  chatUserIdx: index('idx_joins_chat_user').on(t.chatId, t.userTgId),
+  publisherIdx: index('idx_joins_publisher').on(t.publisherUserId, t.joinedAt),
+}));
+
+// Each publisher channel gets its own invite link per campaign.
+export const inviteLinks = table('invite_links', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  campaignId: integer('campaign_id').notNull(),
+  mediaId: integer('media_id').notNull(),
+  link: text('link').notNull(),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  campaignMedia: uniqueIndex('uq_invite_links_campaign_media').on(t.campaignId, t.mediaId),
+}));
+
+// Events for the advertiser bot, stored first and sent with retries.
+export const outbox = table('outbox', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  path: text('path').notNull(),
+  payload: json('payload'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error').notNull().default(''),
+  nextTryAt: integer('next_try_at').notNull().default(sql`(unixepoch())`),
+  sentAt: integer('sent_at'),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  pendingIdx: index('idx_outbox_pending').on(t.sentAt, t.nextTryAt),
+}));
+
+// Small shared values: job timers, cached Telegram file ids.
+export const kv = table('kv', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull().default(''),
+  updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+});
 
 // Admin broadcasts, sent in batches (each batch is one invocation).
 export const broadcasts = table('broadcasts', {

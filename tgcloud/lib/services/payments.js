@@ -99,8 +99,10 @@ async function claim(id, kind, status, adminTgId, note = '') {
   throw new PaymentError('این درخواست قبلاً بررسی شده است');
 }
 
-export async function approveWithdraw(id, adminTgId) {
+/** The admin sent the money on-chain: txid is the payout transaction hash, shown to the user. */
+export async function approveWithdraw(id, adminTgId, txid = null) {
   const req = await claim(id, 'withdraw', 'approved', adminTgId);
+  if (txid) await run('UPDATE payment_requests SET txid = :t WHERE id = :id AND txid IS NULL', { t: String(txid).trim(), id });
   if (req.hold_tx_id == null) throw new LedgerError('مبلغ این درخواست رزرو نشده است');
   const locked = await ledger.userAccountId(req.user_id, USER_LOCKED);
   const external = await ledger.systemAccountId(`external:${req.network}`);
@@ -118,7 +120,7 @@ export async function approveWithdraw(id, adminTgId) {
     tx = e.tx;
   }
   await run('UPDATE payment_requests SET settle_tx_id = :tx WHERE id = :id', { tx: tx.id, id });
-  await audit(adminTgId, 'withdraw_approve', `request:${id}`, null, { amount: req.amount, fee: req.fee });
+  await audit(adminTgId, 'withdraw_approve', `request:${id}`, null, { amount: req.amount, fee: req.fee, txid: txid || null });
   return getRequest(id);
 }
 

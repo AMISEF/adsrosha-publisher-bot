@@ -7,7 +7,8 @@ import { PaymentError, approveDeposit, approveWithdraw, countPending, getRequest
 import { getById } from '../../services/users.js';
 import { balances } from '../../services/wallet.js';
 import { adminRequestKb, requestText } from '../notify.js';
-import { hint, ikb, mainKb, msg, pagerRow, replyKb, row, title } from '../ui.js';
+import { cancelKb, hint, ikb, mainKb, msg, pagerRow, replyKb, row, title } from '../ui.js';
+import { isValidTxid } from '../../core/adtypes.js';
 import { backHome } from './panel.js';
 
 const NO_NOTE = '➖ بدون توضیح';
@@ -56,6 +57,24 @@ async function notifyUser(c, req) {
 async function approve(c, [id]) {
   const req0 = await getRequest(Number(id));
   if (!req0) return c.toast('درخواست پیدا نشد', true);
+  if (req0.kind === 'withdraw') {
+    // Phase 1: the admin pays on-chain first, then records the transaction hash.
+    if (req0.status !== 'pending') {
+      await c.toast('این درخواست قبلاً بررسی شده است', true);
+      return refresh(c, req0.id);
+    }
+    await c.setState('admin.wd_tx', { id: req0.id, messageId: c.cb?.message?.message_id ?? null });
+    await c.toast();
+    await c.reply(
+      msg(
+        `🏧 برداشت <code>#${req0.id}</code>`,
+        `1️⃣ مبلغ <b>${formatUsdt(Number(req0.amount) - Number(req0.fee))}</b> را از کیف پول پلتفرم به آدرس کاربر بفرستید.`,
+        '2️⃣ بعد <b>کد تراکنش (TX hash)</b> را همین‌جا بفرستید تا برداشت ثبت و به کاربر اطلاع داده شود.',
+      ),
+      { reply_markup: cancelKb('TX hash') },
+    );
+    return;
+  }
   let req;
   try {
     req = req0.kind === 'deposit' ? await approveDeposit(req0.id, c.from.id) : await approveWithdraw(req0.id, c.from.id);
@@ -111,7 +130,35 @@ async function rejectWithNote(c) {
   await notifyUser(c, req);
 }
 
+async function withdrawTx(c) {
+  const tx = String(c.message.text || '').trim();
+  const { id, messageId } = c.data;
+  const req0 = await getRequest(id);
+  if (!req0 || req0.kind !== 'withdraw') {
+    await c.clearState();
+    return c.reply('درخواست پیدا نشد.', { reply_markup: mainKb(true) });
+  }
+  if (!isValidTxid(req0.network, tx)) {
+    return c.reply(req0.network === 'tron' ? '⚠️ کد تراکنش TRON باید ۶۴ کاراکتر هگز باشد. دوباره بفرستید یا انصراف بزنید.' : '⚠️ کد تراکنش BEP20 باید با 0x شروع شود و ۶۶ کاراکتر باشد. دوباره بفرستید یا انصراف بزنید.');
+  }
+  await c.clearState();
+  let req;
+  try {
+    req = await approveWithdraw(id, c.from.id, tx);
+  } catch (e) {
+    if (e instanceof PaymentError) return c.reply(`⚠️ ${esc(e.message)}`, { reply_markup: mainKb(true) });
+    throw e;
+  }
+  await c.reply(`✅ برداشت <code>#${id}</code> پرداخت‌شده ثبت شد.`, { reply_markup: mainKb(true) });
+  const user = await getById(req.user_id);
+  const text = msg(`<b>✅ پرداخت شد توسط ${esc(c.from.first_name || '')}</b>`, requestText(req, user, { forAdmin: true }));
+  if (messageId) await c.io.edit(c.chatId, messageId, text, { reply_markup: adminRequestKb(req) });
+  else await c.reply(text, { reply_markup: adminRequestKb(req) });
+  await notifyUser(c, req);
+}
+
 export function register(r) {
+  r.state('admin.wd_tx', withdrawTx, { admin: true });
   r.callback('Ap', list);
   r.callback('Apv', view);
   r.callback('Apa', approve);

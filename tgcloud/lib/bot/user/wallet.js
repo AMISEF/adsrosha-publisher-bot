@@ -9,6 +9,7 @@ import { DuplicateTransaction, history, historyCount } from '../../services/ledg
 import { getSetting } from '../../services/settings.js';
 import { findUser, getByTgId } from '../../services/users.js';
 import { balances, transfer } from '../../services/wallet.js';
+import { releaseDue } from '../../services/network.js';
 import { B, T, cancelKb, confirmKb, financeKb, hint, ikb, msg, pagerRow, pickUserKb, row, title } from '../ui.js';
 import { showMain } from './menu.js';
 
@@ -19,7 +20,20 @@ export const TX_LABELS = {
   withdraw: '🏧 برداشت',
   withdraw_hold: '🔒 رزرو برداشت',
   withdraw_refund: '↩️ بازگشت برداشت',
+  join_earning: '🆕 درآمد عضو جدید',
+  join_reversal: '↩️ برگشت درآمد (لفت)',
+  leave_penalty: '⚠️ جریمه لفت',
+  hold_release: '🔓 آزاد شدن درآمد',
 };
+
+/** Earnings whose hold period ended become available before we show a balance. */
+async function releaseMine(c) {
+  try {
+    await releaseDue({ limit: 50, userId: c.user.id });
+  } catch (e) {
+    console.error('release for user failed', e?.stack || e);
+  }
+}
 
 export function balanceText(bal) {
   return msg(
@@ -34,6 +48,7 @@ export function balanceText(bal) {
 }
 
 async function finance(c) {
+  await releaseMine(c);
   const bal = await balances(c.user.id);
   await c.reply(
     msg(title('💳', 'امور مالی'), row('💰 موجودی قابل استفاده', `<b>${formatUsdt(bal.main)}</b>`), 'یک گزینه را انتخاب کنید 👇'),
@@ -42,6 +57,7 @@ async function finance(c) {
 }
 
 async function showBalance(c) {
+  await releaseMine(c);
   await c.reply(balanceText(await balances(c.user.id)), {
     reply_markup: ikb([[['🔄 به‌روزرسانی', 'uB:refresh']], [['📑 سوابق تراکنش', 'uH:0']]]),
   });
@@ -234,7 +250,7 @@ async function rateBoard(c) {
   await c.reply(
     msg(
       title('📈', 'تابلوی نرخ‌ها'),
-      row('🏅 سطح شما', `<b>${esc(mine || '—')}</b>`),
+      row('⭐️ سطح شما', `<b>${esc(mine || '—')}</b>${c.user.is_founding ? ' 🏅 مؤسس' : ''}`),
       blocks.length ? blocks.join('\n\n') : '📭 نرخ‌ها هنوز اعلام نشده است.',
     ),
   );

@@ -4,12 +4,15 @@ import { esc, faDateTime, num } from '../../core/format.js';
 import { formatUsdt } from '../../core/money.js';
 import { recent } from '../../services/audit.js';
 import { countPending } from '../../services/payments.js';
+import { countPending as countPendingMedia } from '../../services/media.js';
 import { overview } from '../../services/stats.js';
 import { B, hint, ikb, msg, row, title } from '../ui.js';
 
 export async function homeView(c) {
-  const pending = await countPending();
+  const [pending, mediaPending] = await Promise.all([countPending(), countPendingMedia()]);
   const rows = [
+    [[`🗂 بررسی رسانه‌ها${mediaPending ? ` (${mediaPending})` : ''}`, 'Amq', mediaPending ? 'primary' : undefined], ['📣 کمپین‌ها', 'Acp']],
+    [['📈 گزارش جذب نمایش‌دهنده', 'Aacq']],
     [['⚙️ تنظیمات کل', 'As:global:-'], ['📦 نوع تبلیغ', 'Aat']],
     [['🎯 تنظیمات کمپین', 'Ac'], [`🏦 درخواست‌ها${pending ? ` (${pending})` : ''}`, 'Ap:0']],
     [['🔎 جستجوی کاربر', 'Asr'], ['📋 لیست کاربران', 'Al:0']],
@@ -22,6 +25,7 @@ export async function homeView(c) {
       title('👑', 'پنل مدیریت'),
       row('👤 ادمین', `${esc(c.from.first_name || '')}${c.isOwner ? ' (مالک)' : ''}`),
       pending ? `🔔 <b>${pending}</b> درخواست مالی در انتظار بررسی است.` : null,
+      mediaPending ? `🗂 <b>${mediaPending}</b> رسانه در انتظار بررسی است.` : null,
       'یک بخش را انتخاب کنید 👇',
     ),
     extra: { reply_markup: ikb(rows) },
@@ -80,6 +84,10 @@ const ACTIONS = {
   withdraw_approve: '🏧 تایید برداشت',
   withdraw_reject: '❌ رد برداشت',
   broadcast: '📣 پیام همگانی',
+  media_approve: '🗂 تایید رسانه',
+  media_reject: '⛔️ رد رسانه',
+  campaign_create: '📣 کمپین جدید',
+  campaign_status: '📣 تغییر وضعیت کمپین',
 };
 
 async function auditLog(c) {

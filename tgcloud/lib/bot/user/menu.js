@@ -1,136 +1,148 @@
-// Main menu, start, help, support, profile, referral, user settings and ad placeholders.
+// Start, help, support, profile (with the notification switch), referral and /id.
 
-import { AD_TYPES } from '../../core/adtypes.js';
-import { atUsername, esc, faDate, fullName, num } from '../../core/format.js';
-import { formatUsdt } from '../../core/money.js';
+import { InputFile } from 'sdk';
+import { WELCOME_PNG_BASE64 } from '../../assets/welcome.js';
+import { atUsername, esc, fa, faDate, fullName, usdtFa } from '../../core/format.js';
+import { kvGet, kvSet } from '../../services/kv.js';
+import { approvedOf, tierOf } from '../../services/media.js';
 import { getSetting } from '../../services/settings.js';
-import { countReferrals, setNotify, setReferrer } from '../../services/users.js';
+import { countReferrals, setNotify, setReferrer, setSourceOnce } from '../../services/users.js';
 import { balances } from '../../services/wallet.js';
 import { botUsername } from '../../tg/io.js';
-import { B, T, adTypesKb, hint, ikb, mainKb, msg, row, title } from '../ui.js';
+import { B, T, hint, ikb, mainKb, msg, quote, row, steps, title } from '../ui.js';
 
 export async function showMain(c, text = T.BACK_TO_MAIN) {
   await c.reply(text, { reply_markup: mainKb(c.isAdmin) });
 }
 
-async function myTier(user) {
-  const tiers = await getSetting('publisher.tiers');
-  return user.publisher_tier || (tiers[0] ?? '—');
+// ---------------------------------------------------------------- start
+
+const BANNER_KEY = 'welcome.file_id';
+
+function decodeBase64(s) {
+  if (typeof atob === 'function') return Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const clean = s.replace(/=+$/, '');
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let buf = 0;
+  let bits = 0;
+  let o = 0;
+  for (const ch of clean) {
+    buf = ((buf << 6) | abc.indexOf(ch)) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[o++] = (buf >> bits) & 0xff;
+    }
+  }
+  return out;
+}
+
+/** Brand banner + caption. The photo is uploaded once, then reused by its Telegram file_id. */
+async function sendWelcome(c, caption, markup) {
+  try {
+    const cached = await kvGet(BANNER_KEY);
+    const photo = cached || new InputFile(decodeBase64(WELCOME_PNG_BASE64), 'welcome.png', { type: 'image/png' });
+    const sent = await c.io.call('sendPhoto', { chat_id: c.chatId, photo, caption, parse_mode: 'HTML', reply_markup: markup });
+    const sizes = sent?.photo;
+    const fileId = Array.isArray(sizes) && sizes.length ? sizes[sizes.length - 1].file_id : null;
+    if (!cached && fileId) await kvSet(BANNER_KEY, fileId);
+  } catch (e) {
+    console.warn('welcome banner failed', e?.message || e);
+    await c.reply(caption, { reply_markup: markup });
+  }
+}
+
+/**
+ * Deep links, for brand-new users only:
+ *   ?start=ref_<tg_id>  attaches a referrer
+ *   ?start=src_<code>   records which of our posts brought them (first touch)
+ */
+async function attachStart(c, args) {
+  if (!c.isNew || !args) return false;
+  if (/^ref_\d{3,15}$/.test(args)) {
+    const ok = await setReferrer(c.user, Number(args.slice(4)));
+    if (ok) await setSourceOnce(c.user, 'referral');
+    return ok;
+  }
+  if (args.startsWith('src_')) await setSourceOnce(c.user, args.slice(4));
+  return false;
 }
 
 async function start(c, args) {
   await c.clearState();
-  let referred = false;
-  if (c.isNew && args && /^ref_\d{3,15}$/.test(args)) {
-    referred = await setReferrer(c.user, Number(args.slice(4)));
-  }
+  const referred = await attachStart(c, args);
   const name = esc(c.from.first_name || 'دوست');
-  const text = msg(
-    `👋 سلام <b>${name}</b>، خوش آمدی!`,
-    c.isNew ? '🎉 حساب کاربری و کیف پول شما ساخته شد.' : '🌟 خوشحالیم که دوباره اینجایی.',
+  const caption = msg(
+    `<b>سلام ${name}، به شبکه روشا خوش آمدید 👋</b>`,
+    'از کانال، ربات یا سرور پروکسی خود با تبلیغ درآمد تتری داشته باشید.',
+    steps('📡 رسانه‌تان را ثبت کنید', '🔥 لینک تبلیغ بگیرید و منتشر کنید', '💳 درآمدتان را برداشت کنید'),
     referred ? '🤝 با لینک دعوت یکی از دوستانتان عضو شدید.' : null,
-    msg(
-      title('📡', 'پنل نمایش‌دهنده'),
-      ['📊 وضعیت و 🟢 تبلیغ‌های فعال را ببینید', '💳 کیف پول، انتقال، واریز و برداشت', '👥 با دعوت دوستان پورسانت بگیرید'].join('\n'),
-    ),
-    hint('از دکمه‌های پایین صفحه یکی را انتخاب کنید.'),
   );
-  await c.reply(text, { reply_markup: mainKb(c.isAdmin) });
+  await sendWelcome(c, caption, mainKb(c.isAdmin));
 }
+
+// ---------------------------------------------------------------- help, support
 
 function helpText() {
   return msg(
-    title('🧑‍🏫', 'راهنمای ربات'),
-    [
-      '1️⃣ از «📡 رسانه‌های من» کانال، ربات یا سرور پروکسی‌تان را ثبت کنید.',
-      '2️⃣ بعد از تایید، تبلیغ‌ها خودکار روی رسانه‌تان اجرا می‌شوند.',
-      '3️⃣ درآمدتان را در «💳 امور مالی» ببینید و برداشت کنید.',
-    ].join('\n\n'),
-    msg(
-      '<b>💳 امور مالی</b>',
-      [
-        '💰 موجودی: مانده قابل استفاده، در انتظار و رزرو شده',
-        '💸 انتقال وجه: انتقال آنی به کاربر دیگر ربات',
-        '💵 واریز: شارژ کیف پول با USDT (TRC20 / BEP20)',
-        '🏧 برداشت: انتقال موجودی به کیف پول شخصی',
-      ].join('\n'),
+    title('📘', 'راهنمای نمایش‌دهنده'),
+    steps(
+      'از «📡 رسانه‌های من» کانال، ربات یا سرور پروکسی‌تان را ثبت کنید. برای کانال، اول این ربات را ادمین کنید.',
+      'بعد از تایید، از «🔥 تبلیغ‌های فعال» لینک اختصاصی بگیرید و در کانالتان منتشر کنید.',
+      'صاحب ربات هستید؟ «🛠 اتصال ربات (API)» را ببینید.',
+      'درآمد بعد از دوره نگهداری آزاد می‌شود و از «💳 امور مالی» ← «🏧 برداشت» تتر دریافت می‌کنید.',
     ),
-    msg(
-      '<b>⌨️ دستورها</b>',
-      ['/start — شروع و منوی اصلی', '/menu — نمایش منو', '/cancel — لغو عملیات جاری', '/id — نمایش آیدی عددی شما', '/help — همین راهنما'].join('\n'),
-    ),
-    hint('هر جای کار با «✖️ انصراف» یا /cancel می‌توانید برگردید.'),
+    quote('اگر عضوی لفت بدهد، درآمد آن عضو برمی‌گردد و ممکن است جریمه داشته باشد.'),
+    msg('<b>⌨️ دستورها</b>', ['/start شروع و منوی اصلی', '/cancel لغو عملیات جاری', '/id آیدی عددی شما', '/help همین راهنما'].join('\n')),
   );
 }
 
 async function support(c) {
   const username = await getSetting('support.username');
   if (!username) {
-    await c.reply(msg(title('✉️', 'پشتیبانی'), 'پشتیبانی به‌زودی فعال می‌شود. 🙏'));
+    await c.reply(msg(title('💬', 'پشتیبانی'), 'پشتیبانی به‌زودی فعال می‌شود.'));
     return;
   }
   await c.reply(
     msg(
-      title('✉️', 'پشتیبانی'),
-      `برای ارتباط با پشتیبانی پیام بدهید به:\n👤 @${esc(username)}`,
+      title('💬', 'پشتیبانی'),
+      `سؤال یا مشکلی دارید؟ به @${esc(username)} پیام بدهید.`,
       row('🆔 آیدی شما برای پیگیری', `<code>${c.user.tg_id}</code>`, ''),
-      hint('لطفاً آیدی عددی خود را در پیام ذکر کنید.'),
+      quote('پاسخ‌گویی همه‌روزه'),
     ),
-    { reply_markup: ikb([[{ text: '💬 گفتگو با پشتیبانی', url: `https://t.me/${username}` }]]) },
+    { reply_markup: ikb([[{ text: '💬 گفتگو با پشتیبانی', url: `https://t.me/${username}`, style: 'primary' }]]) },
   );
 }
 
-async function profile(c) {
+// ---------------------------------------------------------------- profile
+
+async function profileView(c) {
   const u = c.user;
-  const [refs, bal, tier] = await Promise.all([countReferrals(u), balances(u.id), myTier(u)]);
-  await c.reply(
-    msg(
-      title('👤', 'پروفایل من'),
-      [
-        row('🆔 آیدی عددی', `<code>${u.tg_id}</code>`, ''),
-        row('📝 نام', esc(fullName(u)), ''),
-        row('🔗 یوزرنیم', esc(atUsername(u.username)), ''),
-        row('🏅 سطح', esc(tier), ''),
-        row('👥 زیرمجموعه‌ها', num(refs), ''),
-        row('📅 عضویت از', faDate(u.created_at), ''),
-      ].join('\n'),
-      msg(
-        '<b>💰 کیف پول</b>',
-        [row('✅ قابل استفاده', `<b>${formatUsdt(bal.main)}</b>`), row('⏳ در انتظار', formatUsdt(bal.pending)), row('🔒 رزرو شده', formatUsdt(bal.locked))].join('\n'),
-      ),
-    ),
-  );
-}
-
-async function referral(c) {
-  const [username, count, percent] = await Promise.all([botUsername(c.io), countReferrals(c.user), getSetting('referral.percent')]);
-  const link = `https://t.me/${username}?start=ref_${c.user.tg_id}`;
-  const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('با این لینک عضو ربات شو 👇')}`;
-  await c.reply(
-    msg(
-      title('👥', 'زیرمجموعه‌گیری'),
-      `🔗 لینک اختصاصی شما:\n<code>${esc(link)}</code>`,
-      [row('👥 تعداد زیرمجموعه‌ها', `<b>${num(count)}</b>`), row('💸 پورسانت شما', `<b>${esc(percent)}٪</b>`)].join('\n'),
-      hint('لینک را برای دوستانتان بفرستید؛ از فعالیت آن‌ها پورسانت می‌گیرید.'),
-    ),
-    { reply_markup: ikb([[{ text: '📤 اشتراک‌گذاری لینک', url: share }]]) },
-  );
-}
-
-function settingsView(c) {
-  const on = c.user.notify;
+  const [refs, tier, active, bal] = await Promise.all([countReferrals(u), tierOf(u), approvedOf(u.id), balances(u.id)]);
+  const on = u.notify;
   return {
     text: msg(
-      title('⚙️', 'تنظیمات'),
-      row('🔔 دریافت اطلاعیه‌های ربات', on ? 'روشن ✅' : 'خاموش 🔕'),
-      hint('اطلاعیه‌های مالی (واریز، برداشت، انتقال) همیشه ارسال می‌شوند.'),
+      title('👤', 'پروفایل'),
+      [
+        row('نام', esc(fullName(u)), '🙂'),
+        row('یوزرنیم', esc(atUsername(u.username)), '🔗'),
+        row('آیدی عددی', `<code>${u.tg_id}</code>`, '🆔'),
+        row('سطح', `<b>${esc(tier || '—')}</b>`, '⭐️'),
+        row('رسانه‌های فعال', fa(active.length), '📡'),
+        row('دعوت‌شده‌ها', fa(refs), '🎁'),
+        row('قابل برداشت', usdtFa(bal.main), '💰'),
+        row('عضویت از', faDate(u.created_at), '📅'),
+        row('اطلاعیه‌های ربات', on ? 'روشن' : 'خاموش', on ? '🔔' : '🔕'),
+      ].join('\n'),
+      u.is_founding ? '🏅 <b>نمایش‌دهنده مؤسس روشا</b>' : null,
     ),
     extra: { reply_markup: ikb([[[on ? '🔕 خاموش کردن اطلاعیه‌ها' : '🔔 روشن کردن اطلاعیه‌ها', 'uS:notify']]]) },
   };
 }
 
-async function settings(c) {
-  const v = settingsView(c);
+async function profile(c) {
+  const v = await profileView(c);
   await c.reply(v.text, v.extra);
 }
 
@@ -138,27 +150,26 @@ async function toggleNotify(c) {
   c.user.notify = !c.user.notify;
   await setNotify(c.user.id, c.user.notify);
   await c.toast(c.user.notify ? '🔔 اطلاعیه‌ها روشن شد' : '🔕 اطلاعیه‌ها خاموش شد');
-  const v = settingsView(c);
+  const v = await profileView(c);
   await c.show(v.text, v.extra);
 }
 
-async function adTypes(c) {
-  await c.reply(msg(title('📊', 'تبلیغ‌ها'), 'نوع تبلیغ را انتخاب کنید 👇'), { reply_markup: adTypesKb() });
-}
+// ---------------------------------------------------------------- referral
 
-async function noActiveAds(c) {
-  const ad = { [B.AD_MEMBER]: AD_TYPES.member, [B.AD_VIEW]: AD_TYPES.view, [B.AD_BOT]: AD_TYPES.bot_start }[c.message.text];
+async function referral(c) {
+  const [username, count, pct] = await Promise.all([botUsername(c.io), countReferrals(c.user), getSetting('referral.percent')]);
+  const link = `https://t.me/${username}?start=ref_${c.user.tg_id}`;
+  const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('با این لینک عضو شبکه روشا شو 👇')}`;
   await c.reply(
-    msg(title(ad?.emoji || '📭', `تبلیغ ${ad?.label || ''}`), '📭 در حال حاضر تبلیغ فعالی وجود ندارد.', hint('به محض ثبت تبلیغ جدید، اینجا نمایش داده می‌شود.')),
+    msg(
+      title('🎁', 'دعوت دوستان'),
+      `از هر خرید یا درآمد دوستانی که دعوت می‌کنید، <b>${fa(pct)}٪</b> به کیف پول شما می‌رسد.`,
+      row('دعوت‌شده‌ها', fa(count), '👥'),
+      `🔗 لینک اختصاصی شما:\n<code>${esc(link)}</code>`,
+      quote('لینک را لمس کنید تا کپی شود.'),
+    ),
+    { reply_markup: ikb([[{ text: '📤 اشتراک‌گذاری لینک', url: share, style: 'primary' }]]) },
   );
-}
-
-async function top(c) {
-  await c.reply(msg(title('🏆', 'نفرات برتر'), 'جدول نفرات برتر بعد از شروع تبلیغ‌ها فعال می‌شود.'));
-}
-
-async function comingSoon(c) {
-  await c.reply(T.COMING_SOON);
 }
 
 async function myId(c) {
@@ -167,21 +178,12 @@ async function myId(c) {
 
 export function register(r) {
   r.command('start', (c, args) => start(c, args));
-  r.command('menu', (c) => showMain(c, msg(title('🏠', 'منوی اصلی'), 'یک گزینه را انتخاب کنید 👇')));
+  r.command('menu', (c) => showMain(c));
   r.command('help', (c) => c.reply(helpText(), { reply_markup: mainKb(c.isAdmin) }));
   r.command('id', myId);
   r.button(B.HELP, (c) => c.reply(helpText()));
   r.button(B.SUPPORT, support);
   r.button(B.PROFILE, profile);
   r.button(B.REFERRAL, referral);
-  r.button(B.SETTINGS, settings);
   r.callback('uS', (c, [what]) => (what === 'notify' ? toggleNotify(c) : c.toast()));
-  r.button(B.AD_STATUS, adTypes);
-  r.button(B.ACTIVE_ADS, adTypes);
-  r.button(B.AD_MEMBER, noActiveAds);
-  r.button(B.AD_VIEW, noActiveAds);
-  r.button(B.AD_BOT, noActiveAds);
-  r.button(B.AD_TOP, top);
-  r.button(B.TOOLBOX, comingSoon);
-  r.button(B.MEDIA, comingSoon);
 }

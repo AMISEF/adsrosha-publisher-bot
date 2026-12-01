@@ -113,7 +113,9 @@ export async function setValue({ scope, scopeId, key, raw, actorTgId }) {
      ON CONFLICT (scope, scope_id, "key") DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     { s: scope, sid, k: key, v: JSON.stringify(value), by: actorTgId, now: nowUnix() },
   );
-  await audit(actorTgId, 'setting_set', `${scope}:${sid}:${key}`, { value: parseJson(old?.value) }, { value });
+  // Secrets never go into the audit log in clear.
+  const shown = (v) => (key === 'bridge.secret' && v ? sr.formatValue(defn, v) : v);
+  await audit(actorTgId, 'setting_set', `${scope}:${sid}:${key}`, { value: shown(parseJson(old?.value)) }, { value: shown(value) });
   return value;
 }
 

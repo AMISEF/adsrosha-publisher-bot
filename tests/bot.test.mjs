@@ -43,6 +43,10 @@ function checkCall(call) {
     assert.ok(String(p.text).length <= 4096, `${call.method} text too long (${p.text.length})`);
     if (p.parse_mode === 'HTML') checkHtml(p.text);
   }
+  if (p.caption !== undefined) {
+    assert.ok(String(p.caption).length <= 1024, `${call.method} caption too long (${p.caption.length})`);
+    if (p.parse_mode === 'HTML') checkHtml(p.caption);
+  }
   for (const r of p.reply_markup?.inline_keyboard || []) {
     for (const b of r) {
       assert.ok(b.text && b.text.length <= 64, `button text: ${b.text}`);
@@ -76,7 +80,7 @@ async function press(from, data, messageId = 777) {
   return since(mark);
 }
 
-const texts = (calls) => calls.filter((c) => c.params.text).map((c) => c.params.text).join('\n----\n');
+const texts = (calls) => calls.filter((c) => c.params.text || c.params.caption).map((c) => c.params.text || c.params.caption).join('\n----\n');
 const toChat = (calls, id) => calls.filter((c) => c.params.chat_id === id);
 const answers = (calls) => calls.filter((c) => c.method === 'answerCallbackQuery');
 const kbButtons = (call) => (call.params.reply_markup?.keyboard || []).flat().map((b) => b.text);
@@ -101,16 +105,31 @@ beforeEach(() => {
 
 test('start: registers user, welcome, main menu; admin row only for admins', async () => {
   const out = await send(ALI, '/start');
-  assert.match(texts(out), /خوش آمدی/);
-  assert.match(texts(out), /کیف پول شما ساخته شد/);
+  assert.match(texts(out), /به شبکه روشا خوش آمدید/);
+  // the banner is uploaded once, then reused by its file_id
+  assert.equal(out[0].method, 'sendPhoto');
+  assert.equal(typeof out[0].params.photo, 'object');
   const kb = kbButtons(out.at(-1));
-  assert.ok(kb.includes(B.FINANCE) && !kb.includes(B.ADMIN));
+  assert.ok(kb.includes(B.FINANCE) && kb.includes(B.ACTIVE_ADS) && !kb.includes(B.ADMIN));
+  assert.equal(out.at(-1).params.reply_markup.keyboard[0][0].style, 'primary');
   const u = await users.getByTgId(ALI.id);
   assert.deepEqual([u.tg_id, u.first_name, u.last_name, u.username], [ALI.id, 'Ali', 'Test', 'ali_test']);
   const own = await send(OWNER, '/start');
   assert.ok(kbButtons(own.at(-1)).includes(B.ADMIN));
+  assert.equal(own[0].params.photo, 'AgACbanner');
   const again = await send(ALI, '/start');
-  assert.match(texts(again), /دوباره اینجایی/);
+  assert.match(texts(again), /خوش آمدید/);
+  // the photo failing falls back to a text message
+  api.__failNext('sendPhoto', 400, 'Bad Request: wrong file');
+  const fallback = await send(SARA, '/start');
+  assert.ok(fallback.some((c) => c.method === 'sendMessage' && /خوش آمدید/.test(c.params.text)));
+});
+
+test('start: src_ deep link records the first-touch source once', async () => {
+  await send(ALI, '/start src_insta_post1');
+  assert.equal((await users.getByTgId(ALI.id)).source, 'insta_post1');
+  await send(ALI, '/start src_other');
+  assert.equal((await users.getByTgId(ALI.id)).source, 'insta_post1');
 });
 
 test('referral deep link attaches the referrer once', async () => {
@@ -118,26 +137,33 @@ test('referral deep link attaches the referrer once', async () => {
   const out = await send(SARA, `/start ref_${ALI.id}`);
   assert.match(texts(out), /لینک دعوت/);
   assert.equal(await users.countReferrals(await users.getByTgId(ALI.id)), 1);
+  assert.equal((await users.getByTgId(SARA.id)).source, 'referral');
   const ref = await send(ALI, B.REFERRAL);
   assert.match(texts(ref), new RegExp(`start=ref_${ALI.id}`));
-  assert.match(texts(ref), /<b>1<\/b>/);
+  assert.match(texts(ref), /دعوت‌شده‌ها: ۱/);
 });
 
-test('menus render: profile, help, support, finance, balance, rate board, ads, history, settings', async () => {
+test('menus render: profile, help, support, finance, balance, rate board, ads, stats, top, history', async () => {
   await send(ALI, '/start');
-  for (const b of [B.PROFILE, B.HELP, B.SUPPORT, B.FINANCE, B.BALANCE, B.RATE_BOARD, B.AD_STATUS, B.AD_MEMBER, B.AD_TOP, B.HISTORY, B.SETTINGS, B.MY_REQUESTS, B.TOOLBOX, B.MEDIA]) {
+  for (const b of [B.PROFILE, B.HELP, B.SUPPORT, B.FINANCE, B.BALANCE, B.RATE_BOARD, B.AD_STATUS, B.ACTIVE_ADS, B.TOP, B.HISTORY, B.MY_REQUESTS, B.TOOLBOX, B.MEDIA, B.REFERRAL]) {
     const out = await send(ALI, b);
     assert.ok(out.length >= 1, `no reply for ${b}`);
     assert.doesNotMatch(texts(out), /خطای موقت/, `error for ${b}`);
   }
   assert.match(texts(await send(ALI, B.PROFILE)), /900000001/);
-  assert.match(texts(await send(ALI, B.AD_VIEW)), /تبلیغ فعالی وجود ندارد/);
+  assert.match(texts(await send(ALI, B.ACTIVE_ADS)), /اول یک رسانه ثبت کنید/);
+  assert.match(texts(await send(ALI, B.TOP)), /اولین نفر باشید/);
   assert.match(texts(await send(ALI, '/id')), /900000001/);
-  // notify toggle
+  const fin = await send(ALI, B.FINANCE);
+  assert.ok(!kbButtons(fin.at(-1)).includes(B.DEPOSIT), 'phase 1 finance menu has no deposit');
+  // notify toggle (in the profile)
   const t = await press(ALI, 'uS:notify');
-  assert.match(texts(t), /خاموش 🔕/);
+  assert.match(texts(t), /اطلاعیه‌های ربات: خاموش/);
   assert.equal((await users.getByTgId(ALI.id)).notify, false);
-  assert.match(texts(await send(ALI, 'blah blah')), /متوجه نشدم/);
+  // old keyboards / free text: the new menu is sent
+  const unknown = await send(ALI, '🟢 تبلیغ‌های فعال');
+  assert.match(texts(unknown), /منو به‌روز شد/);
+  assert.ok(kbButtons(unknown.at(-1)).includes(B.ACTIVE_ADS));
 });
 
 test('admin access: non-admins are refused everywhere', async () => {
@@ -145,7 +171,9 @@ test('admin access: non-admins are refused everywhere', async () => {
   const out = await press(ALI, 'Ah');
   assert.match(answers(out)[0].params.text, /فقط برای ادمین/);
   assert.match(texts(await send(ALI, B.ADMIN)), /فقط برای ادمین/);
-  assert.match(texts(await send(ALI, '/admin')), /متوجه نشدم/);
+  assert.match(texts(await send(ALI, '/admin')), /منو به‌روز شد/);
+  for (const d of ['Amq', 'Ama:1', 'Aacq', 'Acp', 'Acn', 'Acs:1:paused']) assert.match(answers(await press(ALI, d)).at(0).params.text, /فقط برای ادمین/);
+  assert.match(answers(await press(ALI, 'Ah')).at(0).params.text, /فقط برای ادمین/);
   assert.match(answers(await press(ALI, 'Aua:900000002')).at(0).params.text, /فقط برای ادمین/);
   assert.match(answers(await press(ALI, 'Ad')).at(0).params.text, /فقط برای ادمین/);
 });
@@ -218,8 +246,8 @@ test('menu button or cancel mid-form abandons the form', async () => {
   await wallet.adminAdjust({ adminTgId: OWNER.id, user: await users.getByTgId(ALI.id), amount: 5_000_000, reason: 'x', idempotencyKey: 'k' });
   await send(ALI, B.TRANSFER);
   const r = await send(ALI, B.PROFILE);
-  assert.match(texts(r), /پروفایل من/);
-  assert.match(texts(await send(ALI, '12345')), /متوجه نشدم/);
+  assert.match(texts(r), /پروفایل/);
+  assert.match(texts(await send(ALI, '12345')), /منو به‌روز شد/);
   await send(ALI, B.TRANSFER);
   assert.match(texts(await send(ALI, B.CANCEL)), /لغو شد/);
   assert.equal((await balanceOf(ALI)).main, 5_000_000);
@@ -228,7 +256,7 @@ test('menu button or cancel mid-form abandons the form', async () => {
   assert.match(texts(await send(ALI, null, { photo: [{ file_id: 'x' }] })), /به صورت متن/);
   // removed features are really gone
   await send(ALI, B.CANCEL);
-  for (const gone of ['🕌 خیریه', '📝 چک']) assert.match(texts(await send(ALI, gone)), /متوجه نشدم/);
+  for (const gone of ['🕌 خیریه', '📝 چک']) assert.match(texts(await send(ALI, gone)), /منو به‌روز شد/);
   assert.match(answers(await press(ALI, 'uC:ok')).at(0).params.text, /منقضی/);
   const fin = await send(ALI, B.FINANCE);
   assert.ok(!kbButtons(fin.at(-1)).some((b) => /خیریه|چک/.test(b)));
@@ -258,8 +286,15 @@ test('withdraw: request holds funds, admins notified, approve pays out with fee'
   assert.deepEqual(await balanceOf(ALI), { main: 20_000_000, pending: 0, locked: 10_000_000 });
 
   const [req] = await payments.listPending();
-  const appr = await press(OWNER, `Apa:${req.id}`);
+  const ask = await press(OWNER, `Apa:${req.id}`);
+  assert.match(texts(ask), /کد تراکنش/);
+  assert.deepEqual(await balanceOf(ALI), { main: 20_000_000, pending: 0, locked: 10_000_000 }, 'nothing paid before the tx hash');
+  assert.match(texts(await send(OWNER, '0xnot-a-hash')), /۶۴ کاراکتر/);
+  const tx = 'c'.repeat(64);
+  const appr = await send(OWNER, tx);
   assert.match(texts(toChat(appr, ALI.id)), /برداشت شما انجام شد/);
+  assert.match(texts(toChat(appr, ALI.id)), new RegExp(tx));
+  assert.equal((await payments.getRequest(req.id)).txid, tx);
   assert.deepEqual(await balanceOf(ALI), { main: 20_000_000, pending: 0, locked: 0 });
   // second admin pressing the stale button
   const late = await press(SARA, `Apa:${req.id}`);
@@ -346,7 +381,8 @@ test('ban: banned user is blocked; admins cannot be banned', async () => {
   assert.match(texts(await send(ALI, B.PROFILE)), /مسدود/);
   assert.match(answers(await press(ALI, 'uH:0')).at(0).params.text, /مسدود/);
   await press(OWNER, `Aub:${ALI.id}`);
-  assert.match(texts(await send(ALI, B.PROFILE)), /پروفایل من/);
+  assert.match(texts(await send(ALI, B.PROFILE)), /پروفایل/);
+  assert.doesNotMatch(texts(await send(ALI, B.PROFILE)), /مسدود/);
   assert.match(answers(await press(OWNER, `Aub:${OWNER.id}`)).at(0).params.text, /ادمین‌ها را نمی‌توان/);
 });
 
@@ -399,6 +435,6 @@ test('test mode records calls instead of sending', async () => {
   const mark = api.__calls.length;
   const calls = await handleMessageDefault(message, { test: true });
   assert.equal(api.__calls.length, mark, 'nothing may reach the real api in test mode');
-  assert.equal(calls[0].method, 'sendMessage');
-  assert.match(calls[0].text, /خوش آمدی/);
+  assert.equal(calls[0].method, 'sendPhoto');
+  assert.match(calls[0].caption, /خوش آمدید/);
 });

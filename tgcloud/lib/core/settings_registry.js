@@ -86,6 +86,13 @@ const ALL_DEFS = [
   def('deposit.enabled', 'واریز فعال', 'امکان ثبت درخواست واریز برای کاربران', 'bool', true, { scopes: GLOBAL_ONLY }),
   def('withdraw.enabled', 'برداشت فعال', 'امکان ثبت درخواست برداشت برای کاربران', 'bool', true, { scopes: GLOBAL_ONLY }),
   def('transfer.min', 'حداقل انتقال وجه', 'کمترین مبلغ قابل انتقال بین کاربران. ۰ یعنی بدون حداقل', 'usdt', 0, { scopes: GLOBAL_ONLY }),
+  // ---- Phase 1: publisher network (keep appending at the end) ----
+  def('founding.enabled', 'برنامه نمایش‌دهنده‌های مؤسس', 'اولین نمایش‌دهنده‌های تاییدشده سطح ویژه می‌گیرند', 'bool', false, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('founding.slots', 'ظرفیت نمایش‌دهنده‌های مؤسس', 'چند نمایش‌دهنده اول سطح ویژه می‌گیرند', 'int', 0, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('founding.tier', 'سطح نمایش‌دهنده‌های مؤسس', 'اسم سطحی که به نمایش‌دهنده‌های مؤسس داده می‌شود', 'str', 'سینیور', { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('media.min_members', 'حداقل عضو کانال', 'کانال‌های کوچک‌تر از این قابل ثبت نیستند. ۰ یعنی بدون حداقل', 'int', 0, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('bridge.peer_url', 'آدرس ربات تبلیغ‌دهنده', 'آدرس HTTPS ربات تبلیغ‌دهنده برای ارسال رویدادهای جوین و لفت. خالی یعنی خاموش', 'str', '', { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('bridge.secret', 'کلید مشترک دو ربات', 'همان BRIDGE_SECRET ربات تبلیغ‌دهنده (حداقل ۳۲ کاراکتر)', 'str', '', { scopes: GLOBAL_ONLY, forBot: PUB }),
 ];
 
 // This bot only shows the settings that belong to it.
@@ -198,7 +205,22 @@ export function parseValue(defn, raw, { tiers = null } = {}) {
       return amounts;
     }
     case 'str': {
-      if (EMPTY.has(low)) return '';
+      if (EMPTY.has(low)) {
+        if (defn.key === 'founding.tier') throw new SettingError('سطح مؤسس نمی‌تواند خالی باشد');
+        return '';
+      }
+      if (defn.key === 'bridge.peer_url') {
+        if (!/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(text) || text.length > 256) throw new SettingError('آدرس باید با https:// شروع شود');
+        return text.replace(/\/+$/, '');
+      }
+      if (defn.key === 'bridge.secret') {
+        if (!/^[\x21-\x7e]{32,256}$/.test(text)) throw new SettingError('کلید باید حداقل ۳۲ کاراکتر انگلیسی بدون فاصله باشد');
+        return text;
+      }
+      if (defn.key === 'founding.tier') {
+        if (tiers && !tiers.includes(text)) throw new SettingError('این سطح وجود ندارد. سطح‌های فعلی: ' + tiers.join('، '));
+        return text.slice(0, 64);
+      }
       const v = text.replace(/^@/, '').replace(/^https?:\/\/t\.me\//i, '');
       if (defn.key === 'support.username' && !/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(v)) {
         throw new SettingError('یوزرنیم معتبر نیست (۵ تا ۳۲ کاراکتر انگلیسی، عدد و _)');
@@ -238,6 +260,7 @@ export function formatValue(defn, value) {
       return entries.length ? entries.map(([k, v]) => `${k}=${formatUsdt(v, { withUnit: false })}`).join('، ') : 'تنظیم نشده';
     }
     case 'str':
+      if (value && defn.key === 'bridge.secret') return `•••• ${String(value).slice(-4)}`;
       return value ? (defn.key === 'support.username' ? '@' + value : String(value)) : 'خالی';
     case 'address_tron':
     case 'address_bep20':
@@ -272,6 +295,9 @@ const FORMAT_HINTS = {
 export function formatHint(defn) {
   if (defn.type === 'enum') return 'یکی از این‌ها: ' + defn.choices.map(([, l]) => l).join('، ');
   if (defn.key === 'support.username') return 'یوزرنیم را با یا بدون @ بفرستید. مثال: @support_id (برای خالی: خالی)';
+  if (defn.key === 'founding.tier') return 'اسم یکی از سطح‌های نمایش‌دهنده را بفرستید. مثال: سینیور';
+  if (defn.key === 'bridge.peer_url') return 'آدرس کامل ربات تبلیغ‌دهنده. مثال: https://adv.example.com (برای خاموش: خالی)';
+  if (defn.key === 'bridge.secret') return 'همان مقدار BRIDGE_SECRET ربات تبلیغ‌دهنده (برای خالی: خالی)';
   return FORMAT_HINTS[defn.type] || '';
 }
 

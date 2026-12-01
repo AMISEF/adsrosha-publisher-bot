@@ -1,43 +1,50 @@
 // Button labels, keyboards and the shared message layout.
+//
+// Button colors (style) need Bot API 9.4+: "primary" blue, "success" green, "danger" red.
+// Older Telegram apps simply show the default color.
 
-import { esc } from '../core/format.js';
+import { esc, fa } from '../core/format.js';
+
+export const PRIMARY = 'primary';
+export const SUCCESS = 'success';
+export const DANGER = 'danger';
 
 // ---------------------------------------------------------------- reply-keyboard buttons
 
 export const B = {
-  BACK: '🔙 برگشت',
+  BACK: '🔙 بازگشت',
   HOME: '🏠 منوی اصلی',
   CANCEL: '✖️ انصراف',
-  // main menu
-  AD_STATUS: '📊 اعلام وضعیت تبلیغ',
-  ACTIVE_ADS: '🟢 تبلیغ‌های فعال',
-  SUPPORT: '✉️ پشتیبانی',
-  HISTORY: '📑 سوابق',
-  FINANCE: '💳 امور مالی',
-  HELP: '🧑‍🏫 راهنما',
-  SETTINGS: '⚙️ تنظیمات',
-  TOOLBOX: '🛠 جعبه ابزار',
-  REFERRAL: '👥 زیرمجموعه‌گیری',
-  PROFILE: '👤 پروفایل',
+  // main menu (phase 1)
+  ACTIVE_ADS: '🔥 تبلیغ‌های فعال',
+  AD_STATUS: '📊 آمار من',
   MEDIA: '📡 رسانه‌های من',
+  FINANCE: '💳 امور مالی',
+  TOP: '🏆 برترین‌های هفته',
+  TOOLBOX: '🛠 اتصال ربات (API)',
+  REFERRAL: '🎁 دعوت دوستان',
+  PROFILE: '👤 پروفایل',
+  HELP: '📘 راهنما',
+  SUPPORT: '💬 پشتیبانی',
   ADMIN: '👑 پنل مدیریت',
   // finance
-  TRANSFER: '💸 انتقال وجه',
+  WITHDRAW: '🏧 برداشت',
   BALANCE: '💰 موجودی',
-  DEPOSIT: '💵 واریز وجه',
-  WITHDRAW: '🏧 برداشت وجه',
-  RATE_BOARD: '📈 تابلوی نرخ‌ها',
-  MY_REQUESTS: '🧾 درخواست‌های من',
-  // ad types
-  AD_MEMBER: '👥 ممبری',
-  AD_VIEW: '👁 ویویی',
-  AD_BOT: '🤖 رباتی',
-  AD_TOP: '🏆 نفرات برتر',
+  TRANSFER: '💸 انتقال',
+  RATE_BOARD: '📈 نرخ‌ها',
+  HISTORY: '🧾 تراکنش‌ها',
+  MY_REQUESTS: '📋 درخواست‌های من',
+  DEPOSIT: '💵 واریز وجه', // not in the phase 1 menu; kept for old keyboards
   // pickers
-  PICK_USER: '👤 انتخاب کاربر از مخاطبین',
+  PICK_USER: '👤 انتخاب از مخاطبین',
 };
 
 // ---------------------------------------------------------------- keyboards
+
+/** A reply button with a color: styled(B.WITHDRAW, SUCCESS). */
+export function styled(text, style) {
+  return { text, style };
+}
 
 export function replyKb(rows, { placeholder } = {}) {
   return {
@@ -50,27 +57,23 @@ export function replyKb(rows, { placeholder } = {}) {
 
 export function mainKb(isAdmin) {
   const rows = [
-    [B.AD_STATUS, B.ACTIVE_ADS],
-    [B.SUPPORT, B.HISTORY, B.FINANCE],
-    [B.HELP, B.SETTINGS, B.TOOLBOX],
-    [B.REFERRAL, B.PROFILE],
-    [B.MEDIA],
+    [styled(B.ACTIVE_ADS, PRIMARY)],
+    [B.AD_STATUS, B.MEDIA],
+    [B.FINANCE, B.TOP],
+    [B.TOOLBOX, B.REFERRAL],
+    [B.PROFILE, B.HELP, B.SUPPORT],
   ];
   if (isAdmin) rows.push([B.ADMIN]);
-  return replyKb(rows, { placeholder: 'یک گزینه را انتخاب کنید 👇' });
+  return replyKb(rows, { placeholder: 'یک گزینه را انتخاب کنید' });
 }
 
 export function financeKb() {
   return replyKb([
-    [B.TRANSFER, B.BALANCE],
-    [B.DEPOSIT, B.WITHDRAW],
-    [B.RATE_BOARD, B.MY_REQUESTS],
-    [B.BACK],
+    [styled(B.WITHDRAW, SUCCESS)],
+    [B.BALANCE, B.TRANSFER],
+    [B.RATE_BOARD, B.HISTORY],
+    [B.MY_REQUESTS, B.BACK],
   ]);
-}
-
-export function adTypesKb() {
-  return replyKb([[B.AD_BOT, B.AD_VIEW, B.AD_MEMBER], [B.AD_TOP], [B.BACK]]);
 }
 
 export function cancelKb(placeholder) {
@@ -81,24 +84,33 @@ export function cancelKb(placeholder) {
 export function pickUserKb(requestId, placeholder) {
   return replyKb(
     [
-      [{ text: B.PICK_USER, request_users: { request_id: requestId, user_is_bot: false, max_quantity: 1, request_name: true, request_username: true } }],
+      [{ text: B.PICK_USER, style: PRIMARY, request_users: { request_id: requestId, user_is_bot: false, max_quantity: 1, request_name: true, request_username: true } }],
       [B.CANCEL],
     ],
     { placeholder },
   );
 }
 
-/** Inline keyboard from rows of [text, callbackData] pairs or { text, url } objects. */
+/**
+ * Inline keyboard from rows of buttons. A button is [text, callbackData], [text, callbackData, style]
+ * or a ready object such as { text, url }.
+ */
 export function ikb(rows) {
   return {
     inline_keyboard: rows
       .filter((r) => r && r.length)
-      .map((r) => r.filter(Boolean).map((b) => (Array.isArray(b) ? { text: b[0], callback_data: b[1] } : b))),
+      .map((r) =>
+        r.filter(Boolean).map((b) => {
+          if (!Array.isArray(b)) return b;
+          const [text, data, style] = b;
+          return style ? { text, callback_data: data, style } : { text, callback_data: data };
+        }),
+      ),
   };
 }
 
-export function confirmKb(okData, noData, okText = '✅ تایید', noText = '❌ انصراف') {
-  return ikb([[[okText, okData], [noText, noData]]]);
+export function confirmKb(okData, noData, okText = '✅ تایید', noText = '✖️ انصراف') {
+  return ikb([[[okText, okData, SUCCESS], [noText, noData, DANGER]]]);
 }
 
 /** ◀️ 2/5 ▶️ pager row. */
@@ -113,7 +125,7 @@ export function pagerRow(prefix, page, pages) {
 
 // ---------------------------------------------------------------- message layout
 
-export const LINE = '━━━━━━━━━━━━━━━━';
+export const LINE = '┈┈┈┈┈┈┈┈┈┈┈┈';
 
 /** Title block: «💰 <b>موجودی</b>» + divider. */
 export function title(emoji, text) {
@@ -129,6 +141,16 @@ export function hint(text) {
   return `💡 <i>${text}</i>`;
 }
 
+/** A quoted note. text is already-escaped HTML. */
+export function quote(text) {
+  return `<blockquote>${text}</blockquote>`;
+}
+
+/** ۱. … ۲. … numbered steps. Items are already-escaped HTML. */
+export function steps(...items) {
+  return items.map((item, i) => `${fa(i + 1)}. ${item}`).join('\n');
+}
+
 /** Join blocks with blank lines, dropping empty ones. */
 export function msg(...blocks) {
   return blocks.filter((b) => b !== null && b !== undefined && b !== false && b !== '').join('\n\n');
@@ -136,11 +158,11 @@ export function msg(...blocks) {
 
 export const T = {
   BANNED: msg(title('⛔️', 'حساب شما مسدود شده'), 'برای پیگیری با پشتیبانی در تماس باشید.'),
-  COMING_SOON: msg(title('🚧', 'به‌زودی'), 'این بخش در فاز بعدی فعال می‌شود.', hint('از منوی زیر بخش دیگری را انتخاب کنید.')),
+  COMING_SOON: msg(title('🚧', 'به‌زودی'), 'این بخش به‌زودی فعال می‌شود.'),
   CANCELLED: '✖️ عملیات لغو شد.',
-  BACK_TO_MAIN: '🏠 به منوی اصلی برگشتید.',
+  BACK_TO_MAIN: '🏠 منوی اصلی',
   EXPIRED: '⌛️ این درخواست منقضی شده. لطفاً دوباره شروع کنید.',
   ERROR: msg(title('⚠️', 'خطای موقت'), 'مشکلی پیش آمد و عملیات انجام نشد. لطفاً چند لحظه بعد دوباره تلاش کنید.'),
-  UNKNOWN: '🤔 متوجه نشدم. لطفاً از دکمه‌های منو استفاده کنید.',
+  UNKNOWN: '✨ منو به‌روز شد. از دکمه‌های پایین صفحه استفاده کنید.',
   NOT_ADMIN: '⛔️ این بخش فقط برای ادمین‌هاست.',
 };

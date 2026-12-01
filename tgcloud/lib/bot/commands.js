@@ -13,9 +13,10 @@ const ADMIN_COMMANDS = [{ command: 'admin', description: '👑 پنل مدیری
 export async function setDefaultCommands(io) {
   await io.call('setMyCommands', { commands: USER_COMMANDS });
   await io.tryCall('setMyDescription', {
-    description: '📡 پنل نمایش‌دهنده تبلیغات\n\n💳 کیف پول USDT، انتقال، واریز و برداشت\n👥 زیرمجموعه‌گیری با پورسانت\n\nبرای شروع /start را بزنید.',
+    description:
+      'روشا | شبکه نمایش‌دهندگان\n\nاز کانال، ربات یا سرور پروکسی خود درآمد تتری داشته باشید.\n✅ تبلیغ آماده، فقط لینک را منتشر کنید\n✅ پرداخت به ازای هر عضو جدید\n✅ اتصال جوین اجباری برای ربات‌ها (API)\n💵 برداشت با تتر (TRC20 / BEP20)',
   });
-  await io.tryCall('setMyShortDescription', { short_description: '📡 پنل نمایش‌دهنده تبلیغات · کیف پول USDT' });
+  await io.tryCall('setMyShortDescription', { short_description: 'روشا | از کانال و ربات خود با تبلیغ درآمد تتری بسازید' });
 }
 
 export async function setAdminCommands(io, tgId) {

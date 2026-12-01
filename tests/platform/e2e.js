@@ -21,7 +21,7 @@ export default async function () {
     handleMessage({ message_id: ++mid, date: 0, from, chat: { id: from.id, type: 'private' }, ...(text != null ? { text } : {}), ...extra }, { test: true });
   const press = (from, data) =>
     handleCallback({ id: `e2e${++mid}`, from, data, message: { message_id: 1, chat: { id: from.id, type: 'private' }, date: 0 } }, { test: true });
-  const txt = (calls) => (calls || []).map((c) => c.text || '').join(' | ');
+  const txt = (calls) => (calls || []).map((c) => c.text || c.caption || '').join(' | ');
   const toast = (calls) => (calls || []).filter((c) => c.method === 'answerCallbackQuery').map((c) => c.text).join(' | ');
   const bal = async (tg) => {
     const r = await get(
@@ -31,6 +31,7 @@ export default async function () {
     );
     return Number(r?.b || 0);
   };
+  const startedAt = Math.floor(Date.now() / 1000) - 1; // only audit rows written by this run are removed
   const ownerExisted = Boolean(await get('SELECT 1 AS x FROM users WHERE tg_id = :t', { t: OWNER.id }));
   const addrKey = 'deposit.address.tron';
   const prevAddr = await get(`SELECT value FROM setting_values WHERE scope='global' AND scope_id='' AND "key" = :k`, { k: addrKey });
@@ -38,7 +39,7 @@ export default async function () {
   try {
     // 1. registration
     let c = await send(A, '/start');
-    ok('1 start new user', /خوش آمدی/.test(txt(c)) && /ساخته شد/.test(txt(c)), txt(c));
+    ok('1 start new user (banner)', /خوش آمدید/.test(txt(c)) && c[0]?.method === 'sendPhoto', txt(c));
     const u = await get('SELECT tg_id, first_name, last_name, username FROM users WHERE tg_id = :t', { t: A.id });
     ok('1 stores id + name + username', u && u.first_name === 'تست' && u.last_name === 'یک' && u.username === 'e2e_user_one', JSON.stringify(u));
     c = await send(S, `/start ref_${A.id}`);
@@ -47,12 +48,12 @@ export default async function () {
     ok('1 owner sees admin button', JSON.stringify(c).includes('پنل مدیریت'), '');
 
     // 2. menus
-    for (const b of ['👤 پروفایل', '💳 امور مالی', '💰 موجودی', '📑 سوابق', '📈 تابلوی نرخ‌ها', '👥 زیرمجموعه‌گیری', '🧑‍🏫 راهنما', '✉️ پشتیبانی', '⚙️ تنظیمات', '🟢 تبلیغ‌های فعال', '👁 ویویی', '🧾 درخواست‌های من']) {
+    for (const b of ['👤 پروفایل', '💳 امور مالی', '💰 موجودی', '🧾 تراکنش‌ها', '📈 نرخ‌ها', '🎁 دعوت دوستان', '📘 راهنما', '💬 پشتیبانی', '🔥 تبلیغ‌های فعال', '📊 آمار من', '📡 رسانه‌های من', '🏆 برترین‌های هفته', '🛠 اتصال ربات (API)', '📋 درخواست‌های من']) {
       c = await send(A, b);
       ok(`2 menu ${b}`, c.length > 0 && !/خطای موقت/.test(txt(c)), txt(c));
     }
-    c = await send(A, '👥 زیرمجموعه‌گیری');
-    ok('2 referral count = 1', /<b>1<\/b>/.test(txt(c)) && txt(c).includes(`ref_${A.id}`), txt(c));
+    c = await send(A, '🎁 دعوت دوستان');
+    ok('2 referral count = 1', /دعوت‌شده‌ها: ۱/.test(txt(c)) && txt(c).includes(`ref_${A.id}`), txt(c));
 
     // 3. access control
     c = await press(A, 'Ah');
@@ -73,7 +74,7 @@ export default async function () {
     ok('4 balance 25', (await bal(A.id)) === 25_000_000, await bal(A.id));
 
     // 5. transfer A → S by username, double confirm
-    await send(A, '💸 انتقال وجه');
+    await send(A, '💸 انتقال');
     c = await send(A, '@e2e_user_two');
     ok('5 recipient found', /Test Two/.test(txt(c)), txt(c));
     c = await send(A, '۷٫۵');
@@ -83,7 +84,7 @@ export default async function () {
     c = await press(A, 'uT:ok');
     ok('5 second tap does nothing', /منقضی/.test(toast(c)), toast(c));
     ok('5 balances', (await bal(A.id)) === 17_500_000 && (await bal(S.id)) === 7_500_000, `${await bal(A.id)} / ${await bal(S.id)}`);
-    await send(A, '💸 انتقال وجه');
+    await send(A, '💸 انتقال');
     await send(A, '@e2e_user_two');
     c = await send(A, '1000');
     ok('5 overdraw refused', /موجودی کافی نیست/.test(txt(c)), txt(c));
@@ -94,7 +95,7 @@ export default async function () {
     ok('6 finance menu has no charity/check', !/خیریه|📝 چک/.test(JSON.stringify(c)), JSON.stringify(c));
     for (const gone of ['🕌 خیریه', '📝 چک']) {
       c = await send(A, gone);
-      ok(`6 ${gone} not handled`, /متوجه نشدم/.test(txt(c)), txt(c));
+      ok(`6 ${gone} not handled`, /منو به‌روز شد/.test(txt(c)), txt(c));
     }
     c = await press(A, 'uC:ok');
     ok('6 old charity button dead', /منقضی/.test(toast(c)), toast(c));
@@ -102,7 +103,7 @@ export default async function () {
     ok('6 help has no charity', !/خیریه/.test(txt(c)), txt(c));
 
     // 7. withdraw: hold → approve
-    c = await send(A, '🏧 برداشت وجه');
+    c = await send(A, '🏧 برداشت');
     ok('7 withdraw networks', JSON.stringify(c).includes('uW:net:tron'), txt(c));
     await press(A, 'uW:net:tron');
     c = await send(A, 'bad');
@@ -114,6 +115,8 @@ export default async function () {
     ok('7 funds held', (await bal(A.id)) === 7_000_000, await bal(A.id));
     const wd = await get(`SELECT id FROM payment_requests WHERE tg_id = :t AND kind = 'withdraw' ORDER BY id DESC`, { t: A.id });
     c = await press(OWNER, `Apa:${wd.id}`);
+    ok('7 approve asks for the tx hash', /کد تراکنش/.test(txt(c)), txt(c));
+    c = await send(OWNER, 'e'.repeat(64));
     ok('7 approve + user told', c.some((x) => x.chat_id === A.id && /برداشت شما انجام شد/.test(x.text || '')), txt(c));
     c = await press(OWNER, `Apa:${wd.id}`);
     ok('7 approve twice refused', /قبلاً بررسی شده/.test(toast(c)), toast(c));
@@ -161,13 +164,31 @@ export default async function () {
     c = await press(OWNER, `Adx:${R.id}`);
     ok('9 admin removed', !(await get('SELECT 1 AS x FROM admins WHERE tg_id = :t', { t: R.id })), txt(c));
 
+    // 9b. phase 1: media registration and review
+    await press(A, 'mdA:bot');
+    await send(A, '@e2e_test_bot');
+    await send(A, '1000');
+    c = await press(A, 'mdC:0');
+    ok('9b media registered + admins told', /ثبت شد/.test(txt(c)) && c.some((x) => x.chat_id === OWNER.id), txt(c));
+    const md = await get(`SELECT id FROM media WHERE username = 'e2e_test_bot'`);
+    c = await press(OWNER, 'Amq');
+    ok('9b review queue', /بررسی رسانه/.test(txt(c)), txt(c));
+    c = await press(OWNER, `Ama:${md.id}`);
+    ok('9b approve + owner told', c.some((x) => x.chat_id === A.id && /تایید شد/.test(x.text || '')), txt(c));
+    c = await send(A, '🛠 اتصال ربات (API)');
+    ok('9b toolbox shows the key', /کلیدهای شما/.test(txt(c)), txt(c));
+    c = await press(OWNER, 'Aacq');
+    ok('9b acquisition report', /گزارش جذب/.test(txt(c)), txt(c));
+    c = await press(OWNER, 'Acp');
+    ok('9b campaigns list', /کمپین‌ها/.test(txt(c)), txt(c));
+
     // 10. ban / unban
     await press(OWNER, `Aub:${S.id}`);
     c = await send(S, '👤 پروفایل');
     ok('10 banned user blocked', /مسدود/.test(txt(c)), txt(c));
     await press(OWNER, `Aub:${S.id}`);
     c = await send(S, '👤 پروفایل');
-    ok('10 unbanned', /پروفایل من/.test(txt(c)), txt(c));
+    ok('10 unbanned', /پروفایل/.test(txt(c)), txt(c));
 
     // 11. settings edit through the panel (a harmless key, restored below)
     const idx = KEY_INDEX['transfer.min'];
@@ -179,16 +200,16 @@ export default async function () {
     await press(OWNER, `Ax:global:-:${idx}`);
 
     // 12. history and ledger integrity: every posted tx sums to zero
-    c = await send(A, '📑 سوابق');
+    c = await send(A, '🧾 تراکنش‌ها');
     ok('12 history lists tx', /انتقال وجه/.test(txt(c)) && !/خیریه/.test(txt(c)), txt(c));
     const bad = await all(`SELECT tx_id, SUM(amount) AS s FROM ledger_entries GROUP BY tx_id HAVING s != 0`);
     ok('12 ledger balanced', bad.length === 0, JSON.stringify(bad));
     c = await send(A, 'random text');
-    ok('12 unknown text handled', /متوجه نشدم/.test(txt(c)), txt(c));
+    ok('12 unknown text handled', /منو به‌روز شد/.test(txt(c)), txt(c));
   } catch (e) {
     ok('scenario crashed', false, e && (e.stack || e.message));
   } finally {
-    await cleanup(ownerExisted, prevAddr, addrKey);
+    await cleanup(ownerExisted, prevAddr, addrKey, startedAt);
   }
 
   const failed = results.filter((r) => !r.pass);
@@ -201,7 +222,7 @@ export default async function () {
   return { total: results.length, passed: results.length - failed.length, failed, leftovers };
 }
 
-async function cleanup(ownerExisted, prevAddr, addrKey) {
+async function cleanup(ownerExisted, prevAddr, addrKey, startedAt) {
   const tg = inList(TEST_IDS, 't');
   const userRows = await all(`SELECT id FROM users WHERE tg_id IN (${tg.sql})`, tg.params);
   const ownerRow = ownerExisted ? null : await get('SELECT id FROM users WHERE tg_id = :t', { t: OWNER.id });
@@ -220,6 +241,7 @@ async function cleanup(ownerExisted, prevAddr, addrKey) {
       await run(`DELETE FROM accounts WHERE id IN (${a.sql})`, a.params);
     }
     await run(`DELETE FROM payment_requests WHERE user_id IN (${u.sql})`, u.params);
+    await run(`DELETE FROM media WHERE owner_user_id IN (${u.sql})`, u.params);
     await run(`DELETE FROM users WHERE id IN (${u.sql})`, u.params);
   }
   // failed txs created by test users that never got entries
@@ -227,7 +249,7 @@ async function cleanup(ownerExisted, prevAddr, addrKey) {
   const all3 = inList([...TEST_IDS, OWNER.id], 's');
   await run(`DELETE FROM sessions WHERE tg_id IN (${all3.sql})`, all3.params);
   await run(`DELETE FROM admins WHERE tg_id IN (${tg.sql})`, tg.params);
-  await run(`DELETE FROM audit_log WHERE actor_tg_id = 814256165`);
+  await run(`DELETE FROM audit_log WHERE actor_tg_id = 814256165 AND created_at >= :since`, { since: startedAt });
   if (prevAddr) {
     await run(`UPDATE setting_values SET value = :v WHERE scope='global' AND scope_id='' AND "key" = :k`, { v: prevAddr.value, k: addrKey });
   } else {

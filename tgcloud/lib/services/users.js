@@ -18,6 +18,7 @@ export function rowToUser(r) {
     ...r,
     is_banned: Boolean(r.is_banned),
     notify: Boolean(r.notify),
+    is_founding: Boolean(r.is_founding),
   };
 }
 
@@ -97,6 +98,15 @@ export async function setReferrer(user, referrerTgId) {
   if (!referrer) return false;
   const res = await run('UPDATE users SET referrer_id = :r WHERE id = :id AND referrer_id IS NULL', { r: referrer.id, id: user.id });
   if (res.rowsAffected) user.referrer_id = referrer.id;
+  return Boolean(res.rowsAffected);
+}
+
+/** First touch only: which of our posts (start=src_<code>) or a referral brought this user. */
+export async function setSourceOnce(user, source) {
+  const code = String(source || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+  if (!code) return false;
+  const res = await run('UPDATE users SET source = :s WHERE id = :id AND source IS NULL', { s: code, id: user.id });
+  if (res.rowsAffected) user.source = code;
   return Boolean(res.rowsAffected);
 }
 
