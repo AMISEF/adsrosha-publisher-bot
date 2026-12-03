@@ -192,6 +192,12 @@ export const netCampaigns = table('net_campaigns', {
   delivered: integer('delivered').notNull().default(0),
   status: text('status').notNull().default('running'), // running | paused | done | cancelled
   createdBy: integer('created_by'),
+  // update 2: view / daily / proxy
+  grade: text('grade'), // A | B | C (view, daily)
+  startsAt: integer('starts_at'), // daily slot or proxy window (unix)
+  endsAt: integer('ends_at'),
+  meta: json('meta'), // { post: { mode, src_chat_id, src_username, src_msg_id, store_chat_id, store_msg_id, fp }, slot, thousands, hours }
+  rotated: boolean('rotated').notNull().default(false), // join campaigns: next links sent after it ended
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
 }, (t) => ({
@@ -233,6 +239,30 @@ export const inviteLinks = table('invite_links', {
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
 }, (t) => ({
   campaignMedia: uniqueIndex('uq_invite_links_campaign_media').on(t.campaignId, t.mediaId),
+}));
+
+// One medium running one view / daily / proxy campaign.
+// view & daily: reserved -> live (posted) -> paid | failed. proxy: reserved -> reported -> paid | failed.
+export const placements = table('placements', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  campaignId: integer('campaign_id').notNull(),
+  mediaId: integer('media_id').notNull(),
+  publisherUserId: integer('publisher_user_id').notNull(),
+  chatId: integer('chat_id'),
+  status: text('status').notNull().default('reserved'),
+  messageId: integer('message_id'),
+  postedAt: integer('posted_at'),
+  estimate: integer('estimate').notNull().default(0), // expected views (view campaigns)
+  views: integer('views').notNull().default(0), // credited views
+  amount: integer('amount').notNull().default(0), // paid to the publisher (micro-USDT)
+  reminded: boolean('reminded').notNull().default(false),
+  note: text('note').notNull().default(''),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  campaignMedia: uniqueIndex('uq_placements_campaign_media').on(t.campaignId, t.mediaId),
+  chatStatusIdx: index('idx_placements_chat').on(t.chatId, t.status),
+  statusIdx: index('idx_placements_status').on(t.status, t.postedAt),
+  publisherIdx: index('idx_placements_publisher').on(t.publisherUserId, t.status),
 }));
 
 // Events for the advertiser bot, stored first and sent with retries.

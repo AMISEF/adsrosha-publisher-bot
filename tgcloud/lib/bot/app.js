@@ -26,7 +26,8 @@ import * as network from './admin/network.js';
 import { parseLinkName, memberChange } from '../core/phase1.js';
 import { getMedia } from '../services/media.js';
 import { recordJoin, recordLeave } from '../services/network.js';
-import { maybeRunJobs, runJobs } from '../services/jobs.js';
+import { deliverNotices, maybeRunJobs, runJobs } from '../services/jobs.js';
+import { onChannelPost } from '../services/placements.js';
 
 const commands = new Map();
 const buttons = new Map();
@@ -47,7 +48,7 @@ router.command(
   'jobs',
   async (c) => {
     const r = await runJobs(c.io, { force: true });
-    await c.reply(msg(title('⚙️', 'کارهای پس‌زمینه'), [`🔓 آزادسازی: ${r.released}`, `🔁 چک مجدد عضویت: ${r.rechecked}`, `📤 ارسال به تبلیغ‌دهنده: ${r.sent}`].join('\n')));
+    await c.reply(msg(title('⚙️', 'کارهای پس‌زمینه'), [`🔓 آزادسازی: ${r.released}`, `🔁 چک مجدد عضویت: ${r.rechecked}`, `🔗 چرخش لینک: ${r.rotated}`, `🗓 پست‌ها: ${r.posts}`, `👁 شمارش بازدید: ${r.settled}`, `📤 ارسال به تبلیغ‌دهنده: ${r.sent}`].join('\n')));
   },
   { owner: true },
 );
@@ -181,6 +182,22 @@ export async function handleChatMember(update, ctx = {}) {
     }
   } catch (e) {
     console.error('chat_member failed', e?.stack || e);
+  }
+  await maybeRunJobs(io);
+  return result(io);
+}
+
+// ---------------------------------------------------------------- channel posts
+
+/** A post in a channel where this bot is admin: detects view / daily ad posts (update 2). */
+export async function handleChannelPost(message, ctx = {}) {
+  const io = createIo({ test: ctx?.test === true });
+  if (!message?.chat || message.chat.type !== 'channel') return result(io);
+  if (!(await claimUpdate(ctx?.update?.update_id))) return result(io);
+  try {
+    await deliverNotices(io, await onChannelPost(message));
+  } catch (e) {
+    console.error('channel_post failed', e?.stack || e);
   }
   await maybeRunJobs(io);
   return result(io);

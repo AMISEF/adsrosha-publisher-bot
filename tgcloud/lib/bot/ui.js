@@ -60,7 +60,7 @@ export function mainKb(isAdmin) {
     [styled(B.ACTIVE_ADS, PRIMARY)],
     [B.AD_STATUS, B.MEDIA],
     [B.FINANCE, B.TOP],
-    [B.TOOLBOX, B.REFERRAL],
+    [B.REFERRAL],
     [B.PROFILE, B.HELP, B.SUPPORT],
   ];
   if (isAdmin) rows.push([B.ADMIN]);

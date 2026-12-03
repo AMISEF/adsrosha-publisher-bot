@@ -7,8 +7,9 @@
 
 import { BotApiError } from 'sdk';
 import { USER_MAIN, USER_PENDING, InsufficientFunds, transferLegs } from '../core/ledger_rules.js';
+import { JOIN_TYPES } from '../core/adtypes.js';
 import { isMemberStatus, linkName, nextCheckAt } from '../core/phase1.js';
-import { nowUnix } from '../core/format.js';
+import { esc, nowUnix } from '../core/format.js';
 import { audit } from './audit.js';
 import { all, get, run } from './db.js';
 import * as ledger from './ledger.js';
@@ -43,10 +44,12 @@ export async function getCampaign(id) {
 export async function upsertCampaign(p) {
   const now = nowUnix();
   await run(
-    `INSERT INTO net_campaigns (ext_id, ad_type, chat_id, username, title, unit_price, quota, status, updated_at)
-     VALUES (:ext, :ad, :chat, :u, :t, :price, :q, :s, :now)
+    `INSERT INTO net_campaigns (ext_id, ad_type, chat_id, username, title, unit_price, quota, status, grade, starts_at, ends_at, meta, updated_at)
+     VALUES (:ext, :ad, :chat, :u, :t, :price, :q, :s, :grade, :sa, :ea, :meta, :now)
      ON CONFLICT (ext_id) DO UPDATE SET ad_type = excluded.ad_type, chat_id = excluded.chat_id, username = excluded.username,
        title = excluded.title, unit_price = excluded.unit_price, quota = excluded.quota, status = excluded.status,
+       grade = excluded.grade, starts_at = excluded.starts_at, ends_at = excluded.ends_at, meta = excluded.meta,
+       rotated = CASE WHEN excluded.status = 'running' THEN 0 ELSE net_campaigns.rotated END,
        updated_at = excluded.updated_at`,
     {
       ext: Number(p.id),
@@ -57,6 +60,10 @@ export async function upsertCampaign(p) {
       price: Number(p.unit_price || 0),
       q: Number(p.quota || 0),
       s: String(p.status || 'running'),
+      grade: p.grade || null,
+      sa: p.starts_at ? Math.floor(Date.parse(p.starts_at) / 1000) : null,
+      ea: p.ends_at ? Math.floor(Date.parse(p.ends_at) / 1000) : null,
+      meta: JSON.stringify(p.meta || {}),
       now,
     },
   );
@@ -64,14 +71,26 @@ export async function upsertCampaign(p) {
 }
 
 /** An admin starts a campaign directly in this bot (no advertiser bot behind it). */
-export async function createCampaign({ chatId, username, title, quota, unitPrice = 0, adType = 'member', adminTgId }) {
+export async function createCampaign({ chatId, username, title, quota, unitPrice = 0, adType = 'member', adminTgId, grade = null, startsAt = null, endsAt = null, meta = {} }) {
   const ins = await run(
-    `INSERT INTO net_campaigns (ad_type, chat_id, username, title, unit_price, quota, status, created_by)
-     VALUES (:ad, :chat, :u, :t, :price, :q, 'running', :by) RETURNING *`,
-    { ad: adType, chat: chatId, u: username || null, t: String(title || '').slice(0, 256), price: unitPrice, q: quota, by: adminTgId },
+    `INSERT INTO net_campaigns (ad_type, chat_id, username, title, unit_price, quota, status, created_by, grade, starts_at, ends_at, meta)
+     VALUES (:ad, :chat, :u, :t, :price, :q, 'running', :by, :grade, :sa, :ea, :meta) RETURNING *`,
+    {
+      ad: adType,
+      chat: chatId,
+      u: username || null,
+      t: String(title || '').slice(0, 256),
+      price: unitPrice,
+      q: quota,
+      by: adminTgId,
+      grade,
+      sa: startsAt,
+      ea: endsAt,
+      meta: JSON.stringify(meta || {}),
+    },
   );
   const c = ins.rows[0];
-  await audit(adminTgId, 'campaign_create', `campaign:${c.id}`, null, { chat_id: chatId, quota, unit_price: unitPrice });
+  await audit(adminTgId, 'campaign_create', `campaign:${c.id}`, null, { ad_type: adType, chat_id: chatId, quota, unit_price: unitPrice, grade });
   return c;
 }
 
@@ -81,7 +100,7 @@ export async function setCampaignStatus(id, status, adminTgId) {
   const from = NEXT_STATUS[status];
   if (!from) return null;
   const res = await run(
-    `UPDATE net_campaigns SET status = :s, updated_at = :now
+    `UPDATE net_campaigns SET status = :s, updated_at = :now, rotated = CASE WHEN :s = 'running' THEN 0 ELSE rotated END
      WHERE id = :id AND status IN (${from.map((_, i) => `:f${i}`).join(', ')})
        ${status === 'running' ? 'AND delivered < quota' : ''}
      RETURNING *`,
@@ -140,7 +159,7 @@ function joinEvent(camp, type, extra) {
 export async function recordJoin({ campaignId, userTgId, media, chatId, via = 'link' }) {
   if (!media || media.status !== 'approved') return null;
   const camp = await getCampaign(campaignId);
-  if (!camp || camp.status !== 'running' || camp.delivered >= camp.quota) return null;
+  if (!camp || !JOIN_TYPES.includes(camp.ad_type) || camp.status !== 'running' || camp.delivered >= camp.quota) return null;
   // The join must happen in the campaign's own channel: a link with a forged name in any
   // other channel (e.g. the publisher's own, where this bot is admin) never counts.
   if (Number(chatId) !== Number(camp.chat_id)) return null;
@@ -332,6 +351,70 @@ export async function recheckDue(io, { limit = 10 } = {}) {
     checked++;
   }
   return checked;
+}
+
+// ---------------------------------------------------------------- next link when a campaign ends
+
+/**
+ * When a member/uploader campaign ends, revoke its links and send each publisher who had one the
+ * link of the next campaign of the same type. Returns how many publishers were told.
+ */
+export async function rotateFinished(io, { limit = 3 } = {}) {
+  const ended = await all(
+    `SELECT * FROM net_campaigns WHERE ad_type IN ('member', 'uploader') AND status IN ('done', 'cancelled') AND rotated = 0 ORDER BY id LIMIT :lim`,
+    { lim: limit },
+  );
+  let told = 0;
+  for (const camp of ended) {
+    const claimed = await run(`UPDATE net_campaigns SET rotated = 1 WHERE id = :id AND rotated = 0 RETURNING id`, { id: camp.id });
+    if (!claimed.rows?.length) continue;
+    const links = await all('SELECT * FROM invite_links WHERE campaign_id = :c', { c: camp.id });
+    for (const old of links) {
+      try {
+        await io.call('revokeChatInviteLink', { chat_id: camp.chat_id, invite_link: old.link });
+      } catch (e) {
+        if (!(e instanceof BotApiError)) throw e;
+      }
+      const media = await get('SELECT * FROM media WHERE id = :id', { id: old.media_id });
+      if (!media || media.status !== 'approved') continue;
+      const owner = await get('SELECT tg_id FROM users WHERE id = :id', { id: media.owner_user_id });
+      if (!owner) continue;
+      const nxt = await get(
+        `SELECT * FROM net_campaigns WHERE ad_type = :ad AND status = 'running' AND delivered < quota
+           AND id NOT IN (SELECT campaign_id FROM invite_links WHERE media_id = :m)
+         ORDER BY unit_price DESC, id LIMIT 1`,
+        { ad: camp.ad_type, m: media.id },
+      );
+      let text;
+      if (!nxt) {
+        text = [
+          '<b>🏁 تبلیغ تمام شد</b>',
+          `تبلیغ «${esc(camp.title)}» برای ${esc(media.title)} تمام شد.`,
+          '<i>فعلاً تبلیغ دیگری نیست؛ به محض شروع تبلیغ جدید، لینکش را برایتان می‌فرستیم.</i>',
+        ].join('\n\n');
+      } else {
+        let link;
+        try {
+          link = await inviteLinkFor(io, nxt, media);
+        } catch (e) {
+          if (e instanceof BotApiError) {
+            console.warn(`could not create next link for media ${media.id} campaign ${nxt.id}`);
+            continue;
+          }
+          throw e;
+        }
+        text = [
+          '<b>🔁 لینک تبلیغ بعدی</b>',
+          `تبلیغ «${esc(camp.title)}» تمام شد. لینک قبلی را با این لینک عوض کنید:`,
+          `<code>${esc(link)}</code>`,
+          `📢 تبلیغ جدید: <b>${esc(nxt.title)}</b>\n📡 برای: <b>${esc(media.title)}</b>`,
+        ].join('\n\n');
+      }
+      await io.trySend(owner.tg_id, text);
+      told++;
+    }
+  }
+  return told;
 }
 
 // ---------------------------------------------------------------- reports

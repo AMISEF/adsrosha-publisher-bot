@@ -2,11 +2,23 @@
 // every 60 seconds (release held earnings, re-check memberships, send the outbox) run here at
 // most once a minute, piggybacking on incoming updates. /jobs (owner) runs them on demand.
 
+import { get } from './db.js';
 import { claimInterval } from './kv.js';
-import { recheckDue, releaseDue } from './network.js';
+import { recheckDue, releaseDue, rotateFinished } from './network.js';
 import { flushOnce } from './outbox.js';
+import { settleViews, tick } from './placements.js';
 
 export const JOBS_EVERY = 60;
+export const SETTLE_EVERY = 300;
+
+/** Send placement notices ({ userId, text }) to their owners. */
+export async function deliverNotices(io, notices) {
+  for (const n of notices || []) {
+    const u = await get('SELECT tg_id FROM users WHERE id = :id', { id: n.userId });
+    if (u) await io.trySend(u.tg_id, n.text);
+  }
+  return (notices || []).length;
+}
 
 async function step(name, fn) {
   try {
@@ -23,6 +35,12 @@ export async function runJobs(io, { force = false } = {}) {
   return {
     released: await step('release_due', () => releaseDue({ limit: 50 })),
     rechecked: await step('recheck_due', () => recheckDue(io, { limit: 10 })),
+    rotated: await step('rotate_links', () => rotateFinished(io, { limit: 3 })),
+    posts: await step('post_ads', async () => deliverNotices(io, await tick({ limit: 10 }))),
+    settled:
+      force || (await claimInterval('jobs.settle', SETTLE_EVERY))
+        ? await step('settle_views', async () => deliverNotices(io, await settleViews({ limit: 5 })))
+        : 0,
     sent: await step('outbox', () => flushOnce({ limit: 10 })),
   };
 }

@@ -3,7 +3,7 @@
 // Settings resolve in layers: a campaign's own value, then its ad type's value, then the
 // global value, then the built-in default below. The admin sets all of it from the panel.
 
-import { AD_TYPES, MEDIA_TYPES, isValidAddress } from './adtypes.js';
+import { AD_TYPES, GRADES, MEDIA_TYPES, isValidAddress } from './adtypes.js';
 import { normalize } from './digits.js';
 import { MoneyError, formatUsdt, parseUsdt } from './money.js';
 
@@ -31,7 +31,7 @@ function def(key, label, help, type, dflt, opts = {}) {
     key,
     label,
     help,
-    type, // bool | int | usdt | percent | enum | int_list | str_list | tier_usdt_map | str | address_tron | address_bep20
+    type, // bool | int | usdt | percent | enum | int_list | str_list | tier_usdt_map | grade_usdt_map | hhmm | str | address_tron | address_bep20
     default: dflt,
     scopes: opts.scopes ?? ALL_SCOPES,
     appliesTo: opts.appliesTo ?? null, // ad types; null = all
@@ -60,25 +60,25 @@ const ALL_DEFS = [
   def('withdraw.auto.max_daily', 'سقف برداشت خودکار روزانه', 'مجموع برداشت خودکار در ۲۴ ساعت. ۰ یعنی همه دستی', 'usdt', 0, { scopes: GLOBAL_ONLY }),
   def('referral.percent', 'درصد معرف', 'درصدی از خرید یا درآمد زیرمجموعه که به معرف می‌رسد (از سهم پلتفرم)', 'percent', '0', { scopes: GLOBAL_ONLY }),
   def('publisher.tiers', 'سطح‌های نمایش‌دهنده', 'اسم سطح‌ها به ترتیب از پایین به بالا', 'str_list', ['تازه‌کار', 'معمولی', 'سینیور'], { scopes: GLOBAL_ONLY, forBot: PUB }),
-  def('ads.categories', 'دسته‌بندی‌ها', 'دسته‌هایی که رسانه‌ها و کمپین‌ها انتخاب می‌کنند', 'str_list', ['عمومی', 'سرگرمی', 'آموزشی', 'خبری', 'فروشگاهی', 'فناوری', 'مالی و کریپتو'], { scopes: GLOBAL_ONLY }),
+  def('ads.categories', 'دسته‌بندی‌ها', 'دسته‌هایی که رسانه‌ها و کمپین‌ها انتخاب می‌کنند', 'str_list', ['خبری', 'پروکسی', 'قیمت دلار و طلا', 'ورزشی', 'فیلم و سریال', 'موسیقی', 'توییت', 'ادبی', 'تکنولوژی', 'عاشقانه', 'فان', 'سرگرمی', 'عمومی'], { scopes: GLOBAL_ONLY }),
   def('ads.banned_categories', 'دسته‌های ممنوع', 'تبلیغ در این موضوع‌ها پذیرفته نمی‌شود', 'str_list', [], { scopes: GLOBAL_ONLY }),
   // ---- Per ad type, overridable per campaign ----
   def('price.per_unit', 'قیمت فروش هر واحد', 'مبلغی که تبلیغ‌دهنده برای هر واحد می‌پردازد', 'usdt', 0, { required: true, forBot: ADV }),
   def('publisher.rate', 'نرخ پرداخت هر سطح', 'مبلغی که برای هر واحد به نمایش‌دهنده هر سطح پرداخت می‌شود', 'tier_usdt_map', {}, { required: true, forBot: PUB }),
   def('publisher.allowed_tiers', 'سطح‌های مجاز', 'فقط این سطح‌ها این تبلیغ را می‌گیرند. خالی یعنی همه', 'str_list', [], { forBot: PUB }),
   def('hold.days', 'دوره نگهداری درآمد (روز)', 'درآمد نمایش‌دهنده این مدت در انتظار می‌ماند. ۰ یعنی خاموش', 'int', 0, { appliesTo: ['member', 'bot_start'], forBot: PUB }),
-  def('recheck.enabled', 'چک مجدد عضویت', 'بررسی دوباره عضویت بعد از جوین', 'bool', false, { appliesTo: ['member'], forBot: PUB }),
-  def('recheck.hours', 'زمان‌های چک مجدد (ساعت)', 'چند ساعت بعد از جوین، عضویت دوباره چک شود', 'int_list', [24, 72], { appliesTo: ['member'], forBot: PUB }),
-  def('guarantee.enabled', 'ضمانت ریزش', 'جبران خودکار عضوهایی که لفت می‌دهند', 'bool', false, { appliesTo: ['member'], forBot: ADV }),
-  def('guarantee.days', 'مدت ضمانت ریزش (روز)', 'تا این مدت بعد از جوین، لفت جبران می‌شود', 'int', 0, { appliesTo: ['member'], forBot: ADV }),
-  def('leave.penalty', 'جریمه هر لفت', 'مبلغی که برای هر لفت از نمایش‌دهنده کسر می‌شود', 'usdt', 0, { appliesTo: ['member'], forBot: PUB }),
+  def('recheck.enabled', 'چک مجدد عضویت', 'بررسی دوباره عضویت بعد از جوین', 'bool', false, { appliesTo: ['member', 'uploader'], forBot: PUB }),
+  def('recheck.hours', 'زمان‌های چک مجدد (ساعت)', 'چند ساعت بعد از جوین، عضویت دوباره چک شود', 'int_list', [24, 72], { appliesTo: ['member', 'uploader'], forBot: PUB }),
+  def('guarantee.enabled', 'ضمانت ریزش', 'جبران خودکار عضوهایی که لفت می‌دهند', 'bool', false, { appliesTo: ['member', 'uploader'], forBot: ADV }),
+  def('guarantee.days', 'مدت ضمانت ریزش (روز)', 'تا این مدت بعد از جوین، لفت جبران می‌شود', 'int', 0, { appliesTo: ['member', 'uploader'], forBot: ADV }),
+  def('leave.penalty', 'جریمه هر لفت', 'مبلغی که برای هر لفت از نمایش‌دهنده کسر می‌شود', 'usdt', 0, { appliesTo: ['member', 'uploader'], forBot: PUB }),
   def('speed.per_hour', 'سقف نتیجه در ساعت', '۰ یعنی بدون محدودیت', 'int', 0),
   def('speed.per_day', 'سقف نتیجه در روز', '۰ یعنی بدون محدودیت', 'int', 0),
   def('targeting.categories', 'دسته‌های هدف', 'فقط رسانه‌های این دسته‌ها. خالی یعنی همه', 'str_list', [], { forBot: ADV }),
   def('targeting.media_types', 'نوع رسانه هدف', 'از بین: ' + Object.entries(MEDIA_TYPES).map(([k, v]) => `${v} (${k})`).join('، ') + '. خالی یعنی همه', 'str_list', [], { forBot: ADV }),
-  def('bot_start.verify_method', 'روش تایید رباتی', 'چطور استارت ربات تبلیغ‌دهنده تایید شود', 'enum', 'both', { appliesTo: ['bot_start'], choices: [['callback', 'کالبک'], ['token', 'توکن'], ['both', 'هر دو']] }),
-  def('timed_post.hours', 'مدت ماندن پست (ساعت)', 'پست بعد از این مدت خودکار حذف می‌شود', 'int', 24, { appliesTo: ['timed_post'] }),
-  def('timed_post.pin', 'پین پست', 'پست در کانال پین شود یا نه', 'bool', false, { appliesTo: ['timed_post'] }),
+  def('bot_start.verify_method', 'روش تایید رباتی', 'چطور استارت ربات تبلیغ‌دهنده تایید شود', 'enum', 'both', { scopes: [ADTYPE], appliesTo: ['bot_start'], choices: [['callback', 'کالبک'], ['token', 'توکن'], ['both', 'هر دو']] }),
+  def('timed_post.hours', 'مدت ماندن پست (ساعت)', 'پست بعد از این مدت خودکار حذف می‌شود', 'int', 24, { scopes: [ADTYPE], appliesTo: ['timed_post'] }),
+  def('timed_post.pin', 'پین پست', 'پست در کانال پین شود یا نه', 'bool', false, { scopes: [ADTYPE], appliesTo: ['timed_post'] }),
   // ---- Added in the serverless version (keep appending at the end) ----
   def('support.username', 'یوزرنیم پشتیبانی', 'آیدی تلگرام پشتیبانی بدون @. خالی یعنی پشتیبانی هنوز فعال نیست', 'str', '', { scopes: GLOBAL_ONLY }),
   def('deposit.address.tron', 'آدرس واریز TRON', 'آدرس کیف پول TRC20 پلتفرم که کاربران به آن واریز می‌کنند', 'address_tron', '', { scopes: GLOBAL_ONLY }),
@@ -93,6 +93,24 @@ const ALL_DEFS = [
   def('media.min_members', 'حداقل عضو کانال', 'کانال‌های کوچک‌تر از این قابل ثبت نیستند. ۰ یعنی بدون حداقل', 'int', 0, { scopes: GLOBAL_ONLY, forBot: PUB }),
   def('bridge.peer_url', 'آدرس ربات تبلیغ‌دهنده', 'آدرس HTTPS ربات تبلیغ‌دهنده برای ارسال رویدادهای جوین و لفت. خالی یعنی خاموش', 'str', '', { scopes: GLOBAL_ONLY, forBot: PUB }),
   def('bridge.secret', 'کلید مشترک دو ربات', 'همان BRIDGE_SECRET ربات تبلیغ‌دهنده (حداقل ۳۲ کاراکتر)', 'str', '', { scopes: GLOBAL_ONLY, forBot: PUB }),
+  // ---- Update 2: grades, view, daily post, proxy sponsorship (appended: positions are stable) ----
+  def('grade.A', 'دسته‌های گرید A', 'دسته‌بندی‌هایی که گرید A حساب می‌شوند', 'str_list', ['خبری', 'پروکسی', 'قیمت دلار و طلا', 'ورزشی'], { scopes: GLOBAL_ONLY }),
+  def('grade.B', 'دسته‌های گرید B', 'دسته‌بندی‌هایی که گرید B حساب می‌شوند', 'str_list', ['فیلم و سریال', 'موسیقی', 'توییت', 'ادبی', 'تکنولوژی'], { scopes: GLOBAL_ONLY }),
+  def('grade.C', 'دسته‌های گرید C', 'بقیه دسته‌ها هم گرید C حساب می‌شوند', 'str_list', ['عاشقانه', 'فان', 'سرگرمی', 'عمومی'], { scopes: GLOBAL_ONLY }),
+  def('view.payout', 'پرداخت هر ۱۰۰۰ بازدید', 'سهم نمایش‌دهنده برای هر گرید، مثل A=1, B=0.7, C=0.4', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
+  def('view.settle_hours', 'زمان شمارش بازدید (ساعت)', 'چند ساعت بعد از انتشار، بازدید شمرده و پرداخت شود', 'int', 24, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('view.neighbors', 'پست‌های مبنا در حالت فوروارد', 'تعداد پست بالا و پایین تبلیغ که میانگین بازدیدشان حساب می‌شود', 'int', 2, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('view.max_days', 'حداکثر مدت سفارش بازدید (روز)', 'بعد از این مدت، سفارش بسته می‌شود', 'int', 7, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('daily.time.day', 'ساعت پست روزانه', 'به وقت تهران، مثل 14:00', 'hhmm', '14:00', { scopes: GLOBAL_ONLY }),
+  def('daily.time.prenight', 'ساعت پست قبل از شبانه', 'به وقت تهران، مثل 21:00', 'hhmm', '21:00', { scopes: GLOBAL_ONLY }),
+  def('daily.time.night', 'ساعت شروع پست شبانه', 'به وقت تهران، مثل 00:00', 'hhmm', '00:00', { scopes: GLOBAL_ONLY }),
+  def('daily.night_end', 'پایان پست شبانه', 'تا این ساعت پست تبلیغ باید آخرین پست کانال بماند', 'hhmm', '09:00', { scopes: GLOBAL_ONLY }),
+  def('daily.days_ahead', 'رزرو پست روزانه تا چند روز آینده', '', 'int', 7, { scopes: GLOBAL_ONLY }),
+  def('daily.payout.day', 'پرداخت پست روزانه (هر کانال)', 'سهم نمایش‌دهنده برای هر گرید', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
+  def('daily.payout.prenight', 'پرداخت پست قبل از شبانه (هر کانال)', 'سهم نمایش‌دهنده برای هر گرید', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
+  def('daily.payout.night', 'پرداخت پست شبانه (هر کانال)', 'سهم نمایش‌دهنده برای هر گرید', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
+  def('daily.tolerance_minutes', 'تلورانس زمان انتشار (دقیقه)', 'انتشار تا این مقدار زودتر یا دیرتر از ساعت پست قبول است', 'int', 60, { scopes: GLOBAL_ONLY, forBot: PUB }),
+  def('proxy.payout', 'پرداخت هر ۱۰۰۰ کانکشن در ساعت', 'سهم صاحب پروکسی', 'usdt', 0, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
 ];
 
 // This bot only shows the settings that belong to it.
@@ -204,6 +222,28 @@ export function parseValue(defn, raw, { tiers = null } = {}) {
       }
       return amounts;
     }
+    case 'grade_usdt_map': {
+      if (EMPTY.has(low)) return {};
+      const amounts = {};
+      for (const part of split(text)) {
+        const idx = part.indexOf('=');
+        if (idx < 0) throw new SettingError('هر مورد باید به شکل گرید=مبلغ باشد');
+        const name = part.slice(0, idx).trim().toUpperCase();
+        if (!GRADES.includes(name)) throw new SettingError(`گرید ناشناخته: ${name}. مجاز: A، B، C`);
+        try {
+          amounts[name] = parseUsdt(part.slice(idx + 1).trim());
+        } catch (e) {
+          if (e instanceof MoneyError) throw new SettingError(`${name}: ${e.message}`);
+          throw e;
+        }
+      }
+      return amounts;
+    }
+    case 'hhmm': {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(text);
+      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new SettingError('ساعت را به شکل 14:00 بفرستید');
+      return `${m[1].padStart(2, '0')}:${m[2]}`;
+    }
     case 'str': {
       if (EMPTY.has(low)) {
         if (defn.key === 'founding.tier') throw new SettingError('سطح مؤسس نمی‌تواند خالی باشد');
@@ -255,6 +295,7 @@ export function formatValue(defn, value) {
     case 'int_list':
     case 'str_list':
       return Array.isArray(value) && value.length ? value.join('، ') : 'خالی';
+    case 'grade_usdt_map':
     case 'tier_usdt_map': {
       const entries = Object.entries(value || {});
       return entries.length ? entries.map(([k, v]) => `${k}=${formatUsdt(v, { withUnit: false })}`).join('، ') : 'تنظیم نشده';
@@ -287,6 +328,8 @@ const FORMAT_HINTS = {
   int_list: 'عددها با ویرگول. مثال: 24, 72, 168 (برای خالی: خالی)',
   str_list: 'مقادیر با ویرگول. مثال: سرگرمی, آموزشی (برای خالی: خالی)',
   tier_usdt_map: 'برای هر سطح نام=مبلغ به تتر. مثال: تازه‌کار=0.008, معمولی=0.01, سینیور=0.012',
+  grade_usdt_map: 'برای هر گرید گرید=مبلغ به تتر. مثال: A=1.5, B=1, C=0.6',
+  hhmm: 'ساعت به وقت تهران. مثال: 14:00',
   str: 'متن را بفرستید (برای خالی: خالی).',
   address_tron: 'آدرس TRC20 را بفرستید. مثال: TXYZ… (برای خالی: خالی)',
   address_bep20: 'آدرس BEP20 را بفرستید. مثال: 0xAbC… (برای خالی: خالی)',

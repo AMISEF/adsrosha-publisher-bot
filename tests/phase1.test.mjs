@@ -184,6 +184,7 @@ async function setupNetwork({ holdDays = '2', penalty = '0.005', quota = '3' } =
   assert.match(texts(toChat(ok, ALI.id)), /مؤسس/);
   // campaign
   await press(OWNER, 'Acn');
+  await press(OWNER, 'Act:member');
   await send(OWNER, '@advchan');
   await send(OWNER, quota);
   await send(OWNER, '0.02');
@@ -270,7 +271,8 @@ test('review: reject with a reason; founding slots are never exceeded', async ()
 test('member ads: link per channel, join credits pending, duplicates and strangers ignored, leave reverses', async () => {
   const { camp, link } = await setupNetwork();
   // the publisher sees the campaign and their rate
-  const ads = await send(ALI, B.ACTIVE_ADS);
+  await send(ALI, B.ACTIVE_ADS);
+  const ads = await press(ALI, 'as:member');
   assert.match(texts(ads), /Advertiser/);
   assert.match(texts(ads), /۰٫۰۱۵ تتر/);
   const l1 = await press(ALI, `lk:${camp.id}`);
@@ -353,7 +355,8 @@ test('no hold: earnings are available at once; no rate for the tier: not credite
   await setSetting('publisher.rate', 'تازه‌کار=0.01');
   await memberUpdate(ADV_CHAN, 9002, 'left', 'member', link);
   assert.deepEqual(await bal(ALI), { main: RATE, pending: 0, locked: 0 });
-  assert.match(texts(await send(ALI, B.ACTIVE_ADS)), /تبلیغ فعالی نیست/);
+  await send(ALI, B.ACTIVE_ADS);
+  assert.match(texts(await press(ALI, 'as:member')), /تبلیغ فعالی نیست/);
 });
 
 test('recheck: a missed leave is caught, an error postpones, a member moves to the next check', async () => {
@@ -383,6 +386,7 @@ test('admin campaigns: bot must be admin with invite rights; pause hides, resume
   await send(OWNER, '/start');
   botAdmin = false;
   await press(OWNER, 'Acn');
+  await press(OWNER, 'Act:member');
   assert.match(texts(await send(OWNER, '@advchan')), /ادمین کانال باشد/);
   botAdmin = true;
   await send(OWNER, '@advchan');
@@ -455,7 +459,7 @@ test('bridge: campaigns from the advertiser bot send signed join/leave events wi
   // owner-only job runner
   assert.match(texts(await send(OWNER, '/jobs')), /کارهای پس‌زمینه/);
   assert.match(texts(await send(ALI, '/jobs')), /منو به‌روز شد/);
-  assert.deepEqual(Object.keys(await runJobs(createIo(), { force: true })), ['released', 'rechecked', 'sent']);
+  assert.deepEqual(Object.keys(await runJobs(createIo(), { force: true })), ['released', 'rechecked', 'rotated', 'posts', 'settled', 'sent']);
 });
 
 test('settings: bridge and founding values are validated', async () => {
@@ -482,4 +486,161 @@ test('toolbox shows API keys of approved bots only', async () => {
   assert.doesNotMatch(texts(await send(ALI, B.TOOLBOX)), new RegExp(m.api_key));
   await press(OWNER, `Ama:${m.id}`);
   assert.match(texts(await send(ALI, B.TOOLBOX)), new RegExp(m.api_key));
+});
+
+// ---------------------------------------------------------------- update 2
+
+import handleChannelPost from '../tgcloud/handlers/channel_post.js';
+
+test('update 2: grades, slots, tolerance, neighbours, charges, view pages, fingerprints', async () => {
+  const lists = { A: ['خبری'], B: ['موسیقی'] };
+  assert.equal(p1.gradeOf('خبری', lists), 'A');
+  assert.equal(p1.gradeOf('موسیقی', lists), 'B');
+  assert.equal(p1.gradeOf('چیز دیگر', lists), 'C');
+  const times = { day: '14:00', prenight: '21:00', night: '00:00', night_end: '09:00' };
+  const [ds, de] = p1.slotBounds('day', '2026-12-10', times);
+  assert.equal(ds, Date.UTC(2026, 11, 10, 10, 30) / 1000);
+  assert.equal(de - ds, 86400);
+  const [ns, ne] = p1.slotBounds('night', '2026-12-10', times);
+  assert.equal(ne - ns, 9 * 3600);
+  assert.equal(p1.tehranDay(ds), '2026-12-10');
+  assert.equal(p1.onTime(1000 + 3600, 1000, 60), true);
+  assert.equal(p1.onTime(1000 + 3601, 1000, 60), false);
+  assert.equal(p1.neighborsAverage({ 8: 100, 9: 200, 10: 9999, 11: 300, 12: 400, 13: 1 }, 10, 2), 250);
+  assert.equal(p1.neighborsAverage({ 10: 5 }, 10, 2), null);
+  assert.equal(p1.chargeTotal(2500, 2000, 1_500_000, 1000), 3_000_000);
+  assert.equal(p1.parseViews('1.2K'), 1200);
+  assert.equal(p1.parseViews('3,401'), 3401);
+  const html = '<div data-post="chan/5"><span class="tgme_widget_message_views">1.5K</span></div><div data-post="chan/6"><span class="tgme_widget_message_views">40</span></div><div data-post="other/7"><span class="tgme_widget_message_views">9</span></div>';
+  assert.deepEqual(p1.parseChannelPage(html, 'chan'), { 5: 1500, 6: 40 });
+  const a = await p1.contentFingerprint({ text: 'hello   world', photo: [{ file_unique_id: 'x' }, { file_unique_id: 'big' }] });
+  const b = await p1.contentFingerprint({ caption: 'hello world', photo: [{ file_unique_id: 'big' }] });
+  assert.equal(a, b);
+  assert.notEqual(a, await p1.contentFingerprint({ caption: 'hello world' }));
+});
+
+function channelPage(views) {
+  return Object.entries(views).map(([id, v]) => `<div data-post="alichan/${id}"><span class="tgme_widget_message_views">${v}</span></div>`).join('');
+}
+
+async function post(chat, message) {
+  const m = { message_id: ++msgId, date: Math.floor(Date.now() / 1000), chat: { id: chat.id, type: 'channel', title: chat.title }, ...message };
+  const mark = api.__calls.length;
+  await handleChannelPost(m, { update: { update_id: ++updateId, channel_post: m } });
+  return { calls: since(mark), id: m.message_id };
+}
+
+test('update 2: view ads — admin creates, publisher reserves, post is detected, views are paid', async () => {
+  await setupNetwork();
+  await setSetting('view.payout', 'A=1, B=0.7, C=0.4');
+  await press(OWNER, 'Acn');
+  await press(OWNER, 'Act:view');
+  await send(OWNER, 'Shop views');
+  await press(OWNER, 'Acg:A');
+  await send(OWNER, '1000');
+  // forwarded from a public channel → forward mode
+  const fwd = { message_id: ++msgId, date: 0, from: OWNER, chat: { id: OWNER.id, type: 'private' }, text: 'ad', forward_origin: { type: 'channel', chat: ADV_CHAN, message_id: 42, date: 0 } };
+  await handleMessage(fwd, { update: { update_id: ++updateId, message: fwd } });
+  assert.match(texts(await press(OWNER, 'Acx:ok')), /کمپین شروع شد/);
+  const camp = await get(`SELECT * FROM net_campaigns WHERE ad_type = 'view'`);
+  assert.equal(camp.grade, 'A');
+  assert.equal(JSON.parse(camp.meta).post.mode, 'forward');
+
+  api.__setFetch(async () => ({ ok: true, text: async () => channelPage({ 1: 300, 2: 500 }) }));
+  await send(ALI, B.ACTIVE_ADS);
+  assert.match(texts(await press(ALI, 'as:view')), /Shop views/);
+  const res = await press(ALI, `rs:${camp.id}`);
+  assert.match(texts(res), /advchan\/42/);
+  const pl = await get('SELECT * FROM placements');
+  assert.equal(pl.status, 'reserved');
+  assert.equal(pl.estimate, 400);
+
+  // a different post does nothing; the forwarded ad makes it live
+  await post(PUB_CHAN, { text: 'other' });
+  assert.equal((await get('SELECT status FROM placements')).status, 'reserved');
+  const ad = await post(PUB_CHAN, { text: 'ad', forward_origin: { type: 'channel', chat: ADV_CHAN, message_id: 42, date: 0 } });
+  assert.match(texts(toChat(ad.calls, ALI.id)), /ثبت شد/);
+  assert.equal((await get('SELECT status FROM placements')).status, 'live');
+
+  // after settle_hours: neighbours' average is credited
+  await run('UPDATE placements SET posted_at = posted_at - 90000');
+  const pageViews = { [ad.id - 2]: 100, [ad.id - 1]: 300, [ad.id]: 99999, [ad.id + 1]: 500 };
+  api.__setFetch(async () => ({ ok: true, text: async () => channelPage(pageViews) }));
+  const before = await bal(ALI);
+  await runJobs(createIo(), { force: true });
+  const paid = await get('SELECT * FROM placements');
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.views, 300);
+  assert.equal(paid.amount, 300_000);
+  assert.equal((await bal(ALI)).main - before.main, 300_000);
+  assert.equal((await get('SELECT delivered FROM net_campaigns WHERE id = :id', { id: camp.id })).delivered, 300);
+  // idempotent
+  await runJobs(createIo(), { force: true });
+  assert.equal((await bal(ALI)).main - before.main, 300_000);
+});
+
+test('update 2: daily post — copy mode, late post fails, on-time post is paid at slot end', async () => {
+  await setupNetwork();
+  await setSetting('daily.payout.day', 'A=2');
+  const g = (await get('SELECT * FROM media')).id;
+  const now = Math.floor(Date.now() / 1000);
+  const x = await network.createCampaign({
+    chatId: 0, title: 'Daily shop', quota: 2, adType: 'daily', adminTgId: OWNER.id, grade: 'A',
+    startsAt: now + 600, endsAt: now + 3600, meta: { slot: 'day', post: { mode: 'copy', store_chat_id: OWNER.id, store_msg_id: 5, fp: await p1.contentFingerprint({ text: 'buy now' }) } },
+  });
+  api.__setFetch(async () => ({ ok: true, text: async () => channelPage({ 1: 10 }) }));
+  const res = await press(ALI, `rs:${x.id}`);
+  assert.ok(res.some((c) => c.method === 'copyMessage' && c.params.from_chat_id === OWNER.id));
+  const ad = await post(PUB_CHAN, { text: 'buy   now' });
+  assert.equal((await get('SELECT status FROM placements')).status, 'live');
+  // slot ended: post still there → paid, campaign progress
+  await run('UPDATE net_campaigns SET ends_at = :t WHERE id = :id', { t: now - 60, id: x.id });
+  api.__setFetch(async () => ({ ok: true, text: async () => channelPage({ [ad.id]: 10 }) }));
+  await runJobs(createIo(), { force: true });
+  const p = await get('SELECT * FROM placements');
+  assert.equal(p.status, 'paid');
+  assert.equal(p.amount, 2_000_000);
+  assert.ok(g);
+});
+
+test('update 2: proxy — admin assigns, owner reports after the window, admin pays and the order closes', async () => {
+  await send(OWNER, '/start');
+  await send(SARA, '/start');
+  await setSetting('proxy.payout', '0.1');
+  const sara = await userOf(SARA);
+  await run(`INSERT INTO media (owner_user_id, kind, title, status, declared_users) VALUES (:u, 'proxy', 'srv', 'approved', 9000)`, { u: sara.id });
+  const media = await get(`SELECT * FROM media WHERE kind = 'proxy'`);
+  const now = Math.floor(Date.now() / 1000);
+  const x = await network.createCampaign({
+    chatId: ADV_CHAN.id, username: 'advchan', title: 'Advertiser', quota: 1, adType: 'proxy', adminTgId: OWNER.id,
+    startsAt: now + 60, endsAt: now + 7200, meta: { username: 'advchan', thousands: 5, hours: 2 },
+  });
+  const assigned = await press(OWNER, `Axa:${x.id}:${media.id}`);
+  assert.match(texts(toChat(assigned, SARA.id)), /MTProxybot/, JSON.stringify(assigned));
+  const pl = await get('SELECT * FROM placements');
+  assert.match(toast(await press(SARA, `px:${pl.id}`)), /بعد از پایان/);
+  await run('UPDATE net_campaigns SET ends_at = :t WHERE id = :id', { t: now - 10, id: x.id });
+  await press(SARA, `px:${pl.id}`);
+  assert.equal((await get('SELECT status FROM placements')).status, 'reported');
+  const before = await bal(SARA);
+  await press(OWNER, `Axf:${pl.id}:ok`);
+  assert.equal((await bal(SARA)).main - before.main, 1_000_000); // 0.1 × 5 × 2
+  assert.equal((await network.getCampaign(x.id)).status, 'done');
+  assert.match(toast(await press(OWNER, `Axf:${pl.id}:ok`)), /قبلاً/);
+});
+
+test('update 2: uploader links for bots, and the next link is sent when a join campaign ends', async () => {
+  const { camp, media } = await setupNetwork({ quota: '1' });
+  const second = await network.createCampaign({ chatId: ADV_CHAN.id, username: 'advchan', title: 'Second', quota: 5, adminTgId: OWNER.id });
+  await press(ALI, `lk:${camp.id}`);
+  await memberUpdate(ADV_CHAN, 555, 'left', 'member', p1.linkName(media.id, camp.id));
+  assert.equal((await network.getCampaign(camp.id)).status, 'done');
+  const mark = api.__calls.length;
+  await runJobs(createIo(), { force: true });
+  const out = since(mark);
+  assert.ok(out.some((c) => c.method === 'revokeChatInviteLink'));
+  assert.match(texts(toChat(out, ALI.id)), new RegExp(p1.linkName(media.id, second.id)));
+  // a channel cannot take an uploader (bot) link
+  const up = await network.createCampaign({ chatId: ADV_CHAN.id, title: 'Up', quota: 5, adType: 'uploader', adminTgId: OWNER.id });
+  assert.match(toast(await press(ALI, `lk:${up.id}`)), /ربات/);
 });

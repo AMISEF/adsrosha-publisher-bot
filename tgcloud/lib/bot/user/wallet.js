@@ -1,6 +1,6 @@
 // Finance: balance, history, transfer, rate board.
 
-import { AD_TYPES } from '../../core/adtypes.js';
+import { AD_TYPES, GRADES, JOIN_TYPES, SLOTS } from '../../core/adtypes.js';
 import { atUsername, esc, faDateTime, fullName } from '../../core/format.js';
 import { InsufficientFunds, LedgerError } from '../../core/ledger_rules.js';
 import { MoneyError, formatUsdt, parseUsdt } from '../../core/money.js';
@@ -242,7 +242,8 @@ async function rateBoard(c) {
   const tiers = await getSetting('publisher.tiers');
   const mine = c.user.publisher_tier || tiers[0];
   const blocks = [];
-  for (const [code, ad] of Object.entries(AD_TYPES)) {
+  for (const code of JOIN_TYPES) {
+    const ad = AD_TYPES[code];
     const rates = await getSetting('publisher.rate', { adType: code });
     const lines = tiers.filter((t) => t in rates).map((t) => `${t === mine ? '👉' : '▫️'} ${esc(t)}: <b>${formatUsdt(rates[t])}</b>`);
     if (lines.length) blocks.push(`${ad.emoji} <b>${ad.label}</b> <i>(${ad.unit})</i>\n${lines.join('\n')}`);
