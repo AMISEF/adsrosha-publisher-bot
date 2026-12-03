@@ -300,3 +300,14 @@ export const broadcasts = table('broadcasts', {
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
 });
+
+// Every bridge message to or from the other bot (lib bridge), for checking the link.
+export const bridgeLog = table('bridge_log', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  dir: text('dir').notNull(), // in | out
+  path: text('path').notNull().default(''),
+  result: text('result').notNull().default(''),
+  createdAt: integer('created_at').notNull().default(0),
+}, (t) => ({
+  createdIdx: index('idx_bridge_log_created').on(t.createdAt),
+}));

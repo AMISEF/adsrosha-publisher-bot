@@ -17,6 +17,7 @@ import { nowUnix } from '../core/format.js';
 import { sign } from '../core/phase1.js';
 import { upsertCampaign } from './network.js';
 import { getGlobals } from './settings.js';
+import { run } from './db.js';
 
 export const PREFIX = 'ROSHA1';
 const TOLERANCE = 600; // seconds; Telegram may deliver a little late
@@ -63,11 +64,29 @@ export async function isFromPeer(message) {
   return !!peer && String(message.from.username || '').toLowerCase() === peer.toLowerCase();
 }
 
+/** Keep a short trail of bridge traffic (last 500 rows) to check the link. Never throws. */
+export async function logBridge(dir, path, result) {
+  try {
+    await run('INSERT INTO bridge_log (dir, path, result, created_at) VALUES (:d, :p, :r, unixepoch())', {
+      d: dir, p: String(path || '').slice(0, 64), r: String(result || '').slice(0, 300),
+    });
+    await run('DELETE FROM bridge_log WHERE id <= (SELECT MAX(id) FROM bridge_log) - 500');
+  } catch (e) {
+    console.warn('bridge log failed', e?.message || e);
+  }
+}
+
 /** Send one bridge message to the peer bot. Throws on failure (the outbox retries). */
 export async function sendToPeer(path, body) {
   const { peer, secret } = await bridgeConfig();
   if (!peer) throw new Error('bridge off');
-  await api.sendMessage({ chat_id: `@${peer}`, text: await encode(path, body, secret) });
+  try {
+    await api.sendMessage({ chat_id: `@${peer}`, text: await encode(path, body, secret) });
+  } catch (e) {
+    await logBridge('out', path, `error: ${e?.description || e?.message || e}`);
+    throw e;
+  }
+  await logBridge('out', path, 'sent');
 }
 
 /** The advertiser bot sends a channel by username; invite links need its chat id. */
@@ -88,14 +107,21 @@ export async function receive(message) {
   const m = await decode(message.text, secret);
   if (!m) {
     console.warn('bridge: rejected message from peer (format, time or signature)');
+    await logBridge('in', '', 'rejected');
     return { bridge: 'rejected' };
+  }
+  if (m.path === '/bridge/ping') {
+    await logBridge('in', m.path, 'ping');
+    return { bridge: 'ping' };
   }
   if (m.path === '/bridge/campaign/upsert') {
     const p = m.body || {};
     if (!Number(p.id) || !p.ad_type) return { bridge: 'bad' };
     const camp = await upsertCampaign(await resolveChat(p));
     if (!Number(camp?.chat_id)) console.warn(`bridge: campaign ${p.id} has no chat id (is this bot admin of @${p.username}?)`);
+    await logBridge('in', m.path, `campaign ${p.id} -> ${camp?.id ?? 'none'} chat ${camp?.chat_id ?? 0} ${camp?.status ?? ''}`);
     return { bridge: 'upsert', campaign: camp?.id ?? null };
   }
+  await logBridge('in', m.path, 'unknown_path');
   return { bridge: 'unknown_path' };
 }
