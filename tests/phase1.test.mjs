@@ -16,6 +16,7 @@ import * as users from '../tgcloud/lib/services/users.js';
 import * as wallet from '../tgcloud/lib/services/wallet.js';
 import * as network from '../tgcloud/lib/services/network.js';
 import * as outbox from '../tgcloud/lib/services/outbox.js';
+import * as bridge from '../tgcloud/lib/services/bridge.js';
 import * as ledger from '../tgcloud/lib/services/ledger.js';
 import { runJobs } from '../tgcloud/lib/services/jobs.js';
 import { createIo } from '../tgcloud/lib/tg/io.js';
@@ -424,35 +425,33 @@ test('bridge: campaigns from the advertiser bot send signed join/leave events wi
   assert.deepEqual([ev.type, ev.campaign_id, ev.event_id], ['join', 77, 'join:77:9201']);
   assert.equal(JSON.parse(rows[1].payload).events[0].type, 'leave');
 
-  // not configured: kept
+  // bridge off: kept
+  await setSetting('bridge.peer_url', 'خالی');
   assert.equal(await outbox.flushOnce(), 0);
   const secret = 'k'.repeat(40);
-  await setSetting('bridge.peer_url', 'https://adv.example.com/');
+  await setSetting('bridge.peer_url', '@RoshaAgencybot');
   await setSetting('bridge.secret', secret);
   assert.match(texts(await press(OWNER, `Ak:global:-:${KEY_INDEX['bridge.secret']}`)), /•••• kkkk/);
   // the secret never appears in the audit log
   assert.ok(!JSON.stringify(await all('SELECT * FROM audit_log')).includes(secret));
   assert.doesNotMatch(texts(await press(OWNER, 'Alog')), new RegExp(secret));
 
-  // the peer is down: the first event waits with back-off, order is kept
-  let fail = true;
-  const seen = [];
-  api.__setFetch(async (url, init) => {
-    seen.push(url);
-    assert.equal(url, 'https://adv.example.com/bridge/events');
-    assert.equal(await p1.verify(secret, init.headers['X-Rosha-Ts'], init.headers['X-Rosha-Sign'], init.body, Math.floor(Date.now() / 1000)), true);
-    if (fail) return { status: 503, json: async () => ({}) };
-    return { status: 200, json: async () => ({ ok: true }) };
-  });
+  // Telegram refuses the first send: the event waits with back-off, order is kept
+  api.__reset();
+  api.__fail('sendMessage', 403, 'Forbidden: bot-to-bot communication is disabled');
   assert.equal(await outbox.flushOnce(), 0);
-  assert.equal(seen.length, 1);
   const r0 = await get('SELECT * FROM outbox WHERE id = :id', { id: rows[0].id });
   assert.equal(r0.attempts, 1);
-  assert.match(r0.last_error, /503/);
+  assert.match(r0.last_error, /bot-to-bot/);
   await run('UPDATE outbox SET next_try_at = 0');
-  fail = false;
+  api.__on('sendMessage', undefined);
   assert.equal(await outbox.flushOnce(), 2);
   assert.equal(await outbox.pendingCount(), 0);
+  const sent = api.__calls.filter((c) => c.method === 'sendMessage');
+  assert.equal(sent.at(-1).params.chat_id, '@RoshaAgencybot');
+  const decoded = await bridge.decode(sent.at(-2).params.text, secret);
+  assert.deepEqual([decoded.path, decoded.body.events[0].event_id], ['/bridge/events', 'join:77:9201']);
+  assert.equal(await bridge.decode(sent.at(-2).params.text, 'z'.repeat(40)), null, 'signed with the shared secret');
   assert.equal(outbox.backoff(1), 2);
   assert.equal(outbox.backoff(20), 256);
 
@@ -465,7 +464,7 @@ test('bridge: campaigns from the advertiser bot send signed join/leave events wi
 test('settings: bridge and founding values are validated', async () => {
   await send(OWNER, '/start');
   await press(OWNER, `Ae:global:-:${KEY_INDEX['bridge.peer_url']}`);
-  assert.match(texts(await send(OWNER, 'ftp://x')), /https/);
+  assert.match(texts(await send(OWNER, 'ftp://x')), /یوزرنیم ربات معتبر نیست/);
   await send(OWNER, B.CANCEL);
   await press(OWNER, `Ae:global:-:${KEY_INDEX['bridge.secret']}`);
   assert.match(texts(await send(OWNER, 'short')), /۳۲ کاراکتر/);
@@ -643,4 +642,20 @@ test('update 2: uploader links for bots, and the next link is sent when a join c
   // a channel cannot take an uploader (bot) link
   const up = await network.createCampaign({ chatId: ADV_CHAN.id, title: 'Up', quota: 5, adType: 'uploader', adminTgId: OWNER.id });
   assert.match(toast(await press(ALI, `lk:${up.id}`)), /ربات/);
+});
+
+test('bridge: campaign upsert from the advertiser bot, only from that bot', async () => {
+  await setSetting('bridge.peer_url', 'RoshaAgencybot');
+  api.__on('getChat', () => ({ id: -1009988776655, type: 'channel', title: 'Bridge Chan' }));
+  const body = { id: 501, ad_type: 'member', title: 'Bridge', unit_price: 1000, quota: 10, status: 'running', username: 'bridge_chan', chat_id: 0, meta: {} };
+  const text = await bridge.encode('/bridge/campaign/upsert', body, '');
+  const msg = (from) => ({ message_id: 1, from, chat: { id: from.id, type: 'private' }, date: 0, text });
+  await handleMessage(msg({ id: 66, is_bot: true, first_name: 'Evil', username: 'EvilBot' }), {});
+  assert.ok(!(await get('SELECT * FROM net_campaigns WHERE ext_id = 501')));
+  const out = await handleMessage(msg({ id: 65, is_bot: true, first_name: 'Rosha', username: 'RoshaAgencybot' }), {});
+  assert.equal(out.bridge, 'upsert');
+  const camp = await get('SELECT * FROM net_campaigns WHERE ext_id = 501');
+  assert.equal(Number(camp.chat_id), -1009988776655);
+  assert.equal(camp.status, 'running');
+  assert.equal(api.__calls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 65).length, 0, 'never answers the peer');
 });

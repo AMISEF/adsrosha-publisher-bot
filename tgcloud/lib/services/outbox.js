@@ -1,12 +1,10 @@
 // Reliable delivery to the advertiser bot: an event is stored first, then sent with retries
-// until the other side answers { ok: true }. Ported from the Python app/bridge/outbox.py.
-// Every request is signed: X-Rosha-Ts + X-Rosha-Sign = HMAC-SHA256(secret, "<ts>.<body>").
+// until Telegram accepts the bot-to-bot message (services/bridge.js). Ported from the Python
+// app/bridge/outbox.py; the receiver dedupes by event_id, so a resend is harmless.
 
-import { fetch } from 'sdk';
 import { nowUnix } from '../core/format.js';
-import { sign } from '../core/phase1.js';
 import { all, parseJson, run } from './db.js';
-import { getGlobals } from './settings.js';
+import { bridgeConfig, sendToPeer } from './bridge.js';
 
 export async function enqueue(path, payload) {
   await run('INSERT INTO outbox (path, payload) VALUES (:p, :j)', { p: path, j: JSON.stringify(payload) });
@@ -16,24 +14,10 @@ export function backoff(attempts) {
   return Math.min(300, 2 ** Math.min(attempts, 8));
 }
 
-async function call(baseUrl, secret, path, payload) {
-  const body = JSON.stringify(payload);
-  const ts = String(nowUnix());
-  const res = await fetch(baseUrl.replace(/\/+$/, '') + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Rosha-Ts': ts, 'X-Rosha-Sign': await sign(secret, ts, body) },
-    body,
-  });
-  if (res.status !== 200) throw new Error(`${path}: HTTP ${res.status}`);
-  const answer = await res.json();
-  if (!answer?.ok) throw new Error(String(answer?.error || 'rejected'));
-  return answer;
-}
-
 /** Send what is due, oldest first; stop at the first failure to keep the order. Returns how many were sent. */
 export async function flushOnce({ limit = 10 } = {}) {
-  const cfg = await getGlobals(['bridge.peer_url', 'bridge.secret']);
-  if (!cfg['bridge.peer_url'] || !cfg['bridge.secret']) return 0; // bridge not configured: keep the events
+  const { peer } = await bridgeConfig();
+  if (!peer) return 0; // bridge off: keep the events
   const rows = await all(`SELECT * FROM outbox WHERE sent_at IS NULL AND next_try_at <= :now ORDER BY id LIMIT :lim`, { now: nowUnix(), lim: limit });
   let sent = 0;
   for (const row of rows) {
@@ -45,7 +29,7 @@ export async function flushOnce({ limit = 10 } = {}) {
     });
     if (!claimed.rows?.length) continue;
     try {
-      await call(cfg['bridge.peer_url'], cfg['bridge.secret'], row.path, parseJson(row.payload, {}));
+      await sendToPeer(row.path, parseJson(row.payload, {}));
       await run('UPDATE outbox SET sent_at = :now WHERE id = :id', { now: nowUnix(), id: row.id });
       sent++;
     } catch (e) {

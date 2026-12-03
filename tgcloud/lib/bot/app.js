@@ -28,6 +28,7 @@ import { getMedia } from '../services/media.js';
 import { recordJoin, recordLeave } from '../services/network.js';
 import { deliverNotices, maybeRunJobs, runJobs } from '../services/jobs.js';
 import { onChannelPost } from '../services/placements.js';
+import { isFromPeer, receive } from '../services/bridge.js';
 
 const commands = new Map();
 const buttons = new Map();
@@ -131,6 +132,7 @@ async function dispatchMessage(c) {
 
 export async function handleMessage(message, ctx = {}) {
   const io = createIo({ test: ctx?.test === true });
+  if (message?.from?.is_bot && (await isFromPeer(message))) return receive(message);
   if (!message?.from || message.from.is_bot || message.chat?.type !== 'private') return result(io);
   if (!(await claimUpdate(ctx?.update?.update_id))) return result(io);
   const chatId = message.chat.id;
