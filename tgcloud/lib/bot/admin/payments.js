@@ -139,7 +139,7 @@ async function withdrawTx(c) {
     return c.reply('درخواست پیدا نشد.', { reply_markup: mainKb(true) });
   }
   if (!isValidTxid(req0.network, tx)) {
-    return c.reply(req0.network === 'tron' ? '⚠️ کد تراکنش TRON باید ۶۴ کاراکتر هگز باشد. دوباره بفرستید یا انصراف بزنید.' : '⚠️ کد تراکنش BEP20 باید با 0x شروع شود و ۶۶ کاراکتر باشد. دوباره بفرستید یا انصراف بزنید.');
+    return c.reply(req0.network !== 'bep20' ? '⚠️ کد تراکنش TRON باید ۶۴ کاراکتر هگز باشد. دوباره بفرستید یا انصراف بزنید.' : '⚠️ کد تراکنش BEP20 باید با 0x شروع شود و ۶۶ کاراکتر باشد. دوباره بفرستید یا انصراف بزنید.');
   }
   await c.clearState();
   let req;

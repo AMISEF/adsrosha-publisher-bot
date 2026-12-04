@@ -26,21 +26,29 @@ export const MEDIA_TYPES = {
 };
 
 export const NETWORKS = {
-  tron: { code: 'tron', label: 'TRON (TRC20)', short: 'TRC20' },
-  bep20: { code: 'bep20', label: 'BNB Smart Chain (BEP20)', short: 'BEP20' },
+  tron: { code: 'tron', label: 'Tron (TRC20)', short: 'TRC20', coin: 'USDT', dot: '🔴' },
+  bep20: { code: 'bep20', label: 'Binance Smart Chain (BEP20)', short: 'BEP20', coin: 'USDT', dot: '🟡' },
+  // Withdrawal only: the TRX coin itself, paid on the Tron network at the day's rate.
+  trx: { code: 'trx', label: 'ترون (TRX)', short: 'TRX', coin: 'TRX', withdrawOnly: true, dot: '🔴' },
+};
+
+/** Withdrawal currencies, asked first: USDT then its network, or TRX directly. */
+export const WITHDRAW_COINS = {
+  usdt: { label: '🟢 تتر (USDT)', networks: ['bep20', 'tron'] },
+  trx: { label: '🔴 ترون (TRX)', networks: ['trx'] },
 };
 
 /** Light format checks for wallet addresses and transaction hashes per network. */
 export function isValidAddress(network, address) {
   const a = String(address || '').trim();
-  if (network === 'tron') return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
+  if (network === 'tron' || network === 'trx') return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a);
   if (network === 'bep20') return /^0x[0-9a-fA-F]{40}$/.test(a);
   return false;
 }
 
 export function isValidTxid(network, txid) {
   const t = String(txid || '').trim();
-  if (network === 'tron') return /^[0-9a-fA-F]{64}$/.test(t);
+  if (network === 'tron' || network === 'trx') return /^[0-9a-fA-F]{64}$/.test(t);
   if (network === 'bep20') return /^0x[0-9a-fA-F]{64}$/.test(t);
   return false;
 }

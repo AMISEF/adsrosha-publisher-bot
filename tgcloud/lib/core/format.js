@@ -14,15 +14,7 @@ let dateTimeFmt;
 function fmts() {
   if (!dateFmt) {
     dateFmt = new Intl.DateTimeFormat('fa-IR', { timeZone: TZ, year: 'numeric', month: 'long', day: 'numeric' });
-    dateTimeFmt = new Intl.DateTimeFormat('fa-IR', {
-      timeZone: TZ,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
+    dateTimeFmt = new Intl.DateTimeFormat('fa-IR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
   }
   return [dateFmt, dateTimeFmt];
 }
@@ -33,10 +25,11 @@ export function faDate(unix) {
   return fmts()[0].format(new Date(Number(unix) * 1000));
 }
 
-/** unix seconds → «۱۴۰۵/۰۹/۰۵، ۱۵:۳۵» (Jalali, Tehran). */
+/** unix seconds → «۵ آذر ۱۴۰۵ | ۱۵:۳۵» (Jalali, Tehran). */
 export function faDateTime(unix) {
   if (!unix) return '—';
-  return fmts()[1].format(new Date(Number(unix) * 1000));
+  const d = new Date(Number(unix) * 1000);
+  return `${fmts()[0].format(d)} | ${fmts()[1].format(d)}`;
 }
 
 export function nowUnix() {

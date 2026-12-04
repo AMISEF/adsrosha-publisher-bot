@@ -1,8 +1,7 @@
 // Messages about payment requests, shared by the user and admin screens.
 
 import { NETWORKS } from '../core/adtypes.js';
-import { atUsername, esc, faDateTime, fullName } from '../core/format.js';
-import { formatUsdt } from '../core/money.js';
+import { atUsername, esc, faDateTime, fullName, usdtFa } from '../core/format.js';
 import { adminIds } from '../services/admins.js';
 import { ikb, msg, row, title } from './ui.js';
 
@@ -18,11 +17,11 @@ export function requestText(req, user = null, { forAdmin = false } = {}) {
   const lines = [
     row('🔢 شماره', `<code>#${req.id}</code>`, ''),
     row('🌐 شبکه', esc(net), ''),
-    row('💵 مبلغ', `<b>${formatUsdt(req.amount)}</b>`, ''),
+    row('💵 مبلغ', `<b>${usdtFa(req.amount)}</b>`, ''),
   ];
   if (!isDep) {
-    lines.push(row('🧾 کارمزد', formatUsdt(req.fee), ''));
-    lines.push(row('📥 مبلغ دریافتی', `<b>${formatUsdt(Number(req.amount) - Number(req.fee))}</b>`, ''));
+    lines.push(row('🧾 کارمزد', usdtFa(req.fee), ''));
+    lines.push(row('📥 مبلغ دریافتی', `<b>${usdtFa(Number(req.amount) - Number(req.fee))}</b>`, ''));
     lines.push(row('🏦 آدرس مقصد', `<code>${esc(req.address)}</code>`, ''));
     if (req.txid) lines.push(row('🔗 کد تراکنش', `<code>${esc(req.txid)}</code>`, ''));
   } else {
@@ -31,7 +30,7 @@ export function requestText(req, user = null, { forAdmin = false } = {}) {
   lines.push(row('📅 زمان ثبت', faDateTime(req.created_at), ''));
   lines.push(row('📌 وضعیت', STATUS[req.status] || req.status, ''));
   if (req.note) lines.push(row('📝 توضیح', esc(req.note), ''));
-  const blocks = [title(isDep ? '💵' : '🏧', isDep ? 'درخواست واریز' : 'درخواست برداشت'), lines.join('\n')];
+  const blocks = [title(isDep ? '💰' : '💸', isDep ? 'درخواست واریز' : 'درخواست برداشت'), lines.join('\n')];
   if (forAdmin && user) {
     blocks.push(
       [

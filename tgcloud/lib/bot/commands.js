@@ -14,7 +14,7 @@ export async function setDefaultCommands(io) {
   await io.call('setMyCommands', { commands: USER_COMMANDS });
   await io.tryCall('setMyDescription', {
     description:
-      'روشا | شبکه نمایش‌دهندگان\n\nاز کانال، ربات یا سرور پروکسی خود درآمد تتری داشته باشید.\n✅ تبلیغ آماده، فقط لینک را منتشر کنید\n✅ پرداخت به ازای هر عضو جدید\n✅ اتصال جوین اجباری برای ربات‌ها (API)\n💵 برداشت با تتر (TRC20 / BEP20)',
+      'روشا | شبکه نمایش‌دهندگان\n\nاز کانال یا ربات خود درآمد تتری داشته باشید.\n✅ تبلیغ آماده، فقط لینک را منتشر کنید\n✅ پرداخت به ازای هر عضو جدید\n💵 برداشت با تتر (BEP20 / TRC20) یا ترون (TRX)',
   });
   await io.tryCall('setMyShortDescription', { short_description: 'روشا | از کانال و ربات خود با تبلیغ درآمد تتری بسازید' });
 }

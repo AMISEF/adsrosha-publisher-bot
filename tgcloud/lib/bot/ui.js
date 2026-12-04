@@ -12,25 +12,25 @@ export const DANGER = 'danger';
 // ---------------------------------------------------------------- reply-keyboard buttons
 
 export const B = {
-  BACK: '🔙 بازگشت',
+  BACK: '↩️ بازگشت',
   HOME: '🏠 منوی اصلی',
   CANCEL: '✖️ انصراف',
   // main menu (phase 1)
   ACTIVE_ADS: '🔥 تبلیغ‌های فعال',
   AD_STATUS: '📊 آمار من',
-  MEDIA: '📡 رسانه‌های من',
+  MEDIA: '🗂 رسانه‌های من',
   FINANCE: '💳 امور مالی',
-  TOP: '🏆 برترین‌های هفته',
+  TOP: '🏆 نفرات برتر',
   TOOLBOX: '🛠 اتصال ربات (API)',
-  REFERRAL: '🎁 دعوت دوستان',
+  REFERRAL: '🤝 دعوت دوستان',
   PROFILE: '👤 پروفایل',
-  HELP: '📘 راهنما',
-  SUPPORT: '💬 پشتیبانی',
-  ADMIN: '👑 پنل مدیریت',
+  HELP: '📖 راهنما',
+  SUPPORT: '🎧 پشتیبانی',
+  ADMIN: '⚙️ پنل مدیریت',
   // finance
-  WITHDRAW: '🏧 برداشت',
+  WITHDRAW: '💸 برداشت',
   BALANCE: '💰 موجودی',
-  TRANSFER: '💸 انتقال',
+  TRANSFER: '🔁 انتقال',
   RATE_BOARD: '📈 نرخ‌ها',
   HISTORY: '🧾 تراکنش‌ها',
   MY_REQUESTS: '📋 درخواست‌های من',
@@ -50,7 +50,7 @@ export function replyKb(rows, { placeholder } = {}) {
   return {
     keyboard: rows.map((r) => r.map((b) => (typeof b === 'string' ? { text: b } : b))),
     resize_keyboard: true,
-    is_persistent: true,
+    is_persistent: false, // the user can hide the keyboard
     ...(placeholder ? { input_field_placeholder: placeholder } : {}),
   };
 }
@@ -71,8 +71,7 @@ export function financeKb() {
   return replyKb([
     [styled(B.WITHDRAW, SUCCESS)],
     [B.BALANCE, B.TRANSFER],
-    [B.RATE_BOARD, B.HISTORY],
-    [B.MY_REQUESTS, B.BACK],
+    [B.HISTORY, B.BACK],
   ]);
 }
 
@@ -127,14 +126,20 @@ export function pagerRow(prefix, page, pages) {
 
 export const LINE = '┈┈┈┈┈┈┈┈┈┈┈┈';
 
-/** Title block: «💰 <b>موجودی</b>» + divider. */
+/** Title line: «💰 <b>موجودی</b>». No divider: blank lines separate the blocks. */
 export function title(emoji, text) {
-  return `${emoji} <b>${esc(text)}</b>\n${LINE}`;
+  return `${emoji} <b>${esc(text)}</b>`;
 }
 
-/** A labelled row: «▫️ برچسب: مقدار». value is already-escaped HTML. */
-export function row(label, value, bullet = '▫️') {
-  return `${bullet} ${label}: ${value}`;
+const STARTS_WITH_ICON = /^\p{Extended_Pictographic}/u;
+
+/**
+ * A labelled row: «💰 موجودی: مقدار». value is already-escaped HTML.
+ * A label that starts with its own icon gets no extra bullet (no «▫️ 💰» double icons).
+ */
+export function row(label, value, bullet = null) {
+  const mark = bullet ?? (STARTS_WITH_ICON.test(label) ? '' : '▫️');
+  return `${mark ? `${mark} ` : ''}${label}: ${value}`;
 }
 
 export function hint(text) {

@@ -38,6 +38,7 @@ function def(key, label, help, type, dflt, opts = {}) {
     required: opts.required ?? false,
     choices: opts.choices ?? [],
     forBot: opts.forBot ?? null, // advertiser | publisher | null (both)
+    hidden: opts.hidden ?? false, // kept for stable positions, not shown in the panel
   };
 }
 
@@ -110,7 +111,11 @@ const ALL_DEFS = [
   def('daily.payout.prenight', 'پرداخت پست قبل از شبانه (هر کانال)', 'سهم نمایش‌دهنده برای هر گرید', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
   def('daily.payout.night', 'پرداخت پست شبانه (هر کانال)', 'سهم نمایش‌دهنده برای هر گرید', 'grade_usdt_map', {}, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
   def('daily.tolerance_minutes', 'تلورانس زمان انتشار (دقیقه)', 'انتشار تا این مقدار زودتر یا دیرتر از ساعت پست قبول است', 'int', 60, { scopes: GLOBAL_ONLY, forBot: PUB }),
-  def('proxy.payout', 'پرداخت هر ۱۰۰۰ کانکشن در ساعت', 'سهم صاحب پروکسی', 'usdt', 0, { scopes: GLOBAL_ONLY, required: true, forBot: PUB }),
+  def('proxy.payout', 'پرداخت هر ۱۰۰۰ کانکشن در ساعت', 'سهم صاحب پروکسی', 'usdt', 0, { scopes: GLOBAL_ONLY, required: true, forBot: PUB, hidden: true }), // proxy sponsorship removed
+  // ---- withdrawal in TRX (appended: admin buttons refer to settings by position) ----
+  def('network.trx.enabled', 'برداشت ترون (TRX) فعال', 'امکان برداشت به ارز ترون؛ معادل مبلغ با نرخ روز پرداخت می‌شود', 'bool', true, { scopes: GLOBAL_ONLY }),
+  def('withdraw.min.trx', 'حداقل برداشت TRX', 'کمترین مبلغ قابل برداشت به ترون (به تتر)', 'usdt', 0, { scopes: GLOBAL_ONLY, required: true }),
+  def('withdraw.fee.trx', 'کارمزد برداشت TRX', 'مبلغی که از هر برداشت به ترون کسر می‌شود (به تتر)', 'usdt', 0, { scopes: GLOBAL_ONLY, required: true }),
 ];
 
 // This bot only shows the settings that belong to it.
@@ -128,7 +133,7 @@ export function getDef(key) {
 
 /** Settings that can be set at a scope (and are relevant to the ad type). */
 export function keysForScope(scope, adType = null) {
-  return REGISTRY.filter((d) => d.scopes.includes(scope) && (scope === GLOBAL || applies(d, adType)));
+  return REGISTRY.filter((d) => !d.hidden && d.scopes.includes(scope) && (scope === GLOBAL || applies(d, adType)));
 }
 
 // ---------------------------------------------------------------- parsing

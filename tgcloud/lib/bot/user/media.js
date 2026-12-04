@@ -15,7 +15,7 @@ const STATUS = { pending: '⏳ در حال بررسی', approved: '✅ فعال'
 export function addMediaKb() {
   return ikb([
     [['📢 ثبت کانال', 'mdA:channel', SUCCESS]],
-    [['🤖 ثبت ربات', 'mdA:bot'], ['🛡 ثبت پروکسی', 'mdA:proxy']],
+    [['🤖 ثبت ربات', 'mdA:bot']],
   ]);
 }
 
@@ -27,13 +27,13 @@ async function mediaMenu(c) {
     if (m.status === 'rejected' && m.reject_reason) block += `\n      📝 ${esc(m.reject_reason)}`;
     return block;
   });
-  await c.reply(msg(title('📡', 'رسانه‌های من'), blocks.length ? blocks.join('\n\n') : 'هنوز رسانه‌ای ثبت نکرده‌اید. از دکمه‌های زیر شروع کنید.'), {
+  await c.reply(msg(title('🗂', 'رسانه‌های من'), blocks.length ? blocks.join('\n\n') : 'هنوز رسانه‌ای ثبت نکرده‌اید. از دکمه‌های زیر شروع کنید.'), {
     reply_markup: addMediaKb(),
   });
 }
 
 async function addStart(c, [kind]) {
-  if (!['channel', 'bot', 'proxy'].includes(kind)) return c.toast(T.EXPIRED, true);
+  if (!['channel', 'bot'].includes(kind)) return c.toast(T.EXPIRED, true);
   await c.toast();
   await c.setState('media.ref', { kind });
   const me = await botUsername(c.io);

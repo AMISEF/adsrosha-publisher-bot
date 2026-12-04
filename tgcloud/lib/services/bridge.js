@@ -116,7 +116,7 @@ export async function receive(message) {
   }
   if (m.path === '/bridge/campaign/upsert') {
     const p = m.body || {};
-    if (!Number(p.id) || !p.ad_type) return { bridge: 'bad' };
+    if (!Number(p.id) || !p.ad_type || p.ad_type === 'proxy') return { bridge: 'bad' }; // proxy sponsorship removed
     const camp = await upsertCampaign(await resolveChat(p));
     if (!Number(camp?.chat_id)) console.warn(`bridge: campaign ${p.id} has no chat id (is this bot admin of @${p.username}?)`);
     await logBridge('in', m.path, `campaign ${p.id} -> ${camp?.id ?? 'none'} chat ${camp?.chat_id ?? 0} ${camp?.status ?? ''}`);

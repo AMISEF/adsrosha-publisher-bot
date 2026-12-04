@@ -1,9 +1,9 @@
 // Finance: balance, history, transfer, rate board.
 
 import { AD_TYPES, GRADES, JOIN_TYPES, SLOTS } from '../../core/adtypes.js';
-import { atUsername, esc, faDateTime, fullName } from '../../core/format.js';
+import { atUsername, esc, fa, faDateTime, fullName, usdtFa } from '../../core/format.js';
 import { InsufficientFunds, LedgerError } from '../../core/ledger_rules.js';
-import { MoneyError, formatUsdt, parseUsdt } from '../../core/money.js';
+import { MoneyError, parseUsdt } from '../../core/money.js';
 import { PAGE_SIZE } from '../../config.js';
 import { DuplicateTransaction, history, historyCount } from '../../services/ledger.js';
 import { getSetting } from '../../services/settings.js';
@@ -17,7 +17,7 @@ export const TX_LABELS = {
   transfer: '💸 انتقال وجه',
   admin_adjust: '🛠 اصلاح ادمین',
   deposit: '💵 واریز',
-  withdraw: '🏧 برداشت',
+  withdraw: '💸 برداشت',
   withdraw_hold: '🔒 رزرو برداشت',
   withdraw_refund: '↩️ بازگشت برداشت',
   join_earning: '🆕 درآمد عضو جدید',
@@ -39,9 +39,9 @@ export function balanceText(bal) {
   return msg(
     title('💰', 'موجودی کیف پول'),
     [
-      row('✅ قابل استفاده', `<b>${formatUsdt(bal.main)}</b>`, ''),
-      row('⏳ در انتظار تایید', formatUsdt(bal.pending), ''),
-      row('🔒 رزرو شده', formatUsdt(bal.locked), ''),
+      row('✅ قابل استفاده', `<b>${usdtFa(bal.main)}</b>`, ''),
+      row('⏳ در انتظار تایید', usdtFa(bal.pending), ''),
+      row('🔒 رزرو شده', usdtFa(bal.locked), ''),
     ].join('\n'),
     hint('مبلغ «رزرو شده» شامل برداشت‌های در حال بررسی است.'),
   );
@@ -51,7 +51,7 @@ async function finance(c) {
   await releaseMine(c);
   const bal = await balances(c.user.id);
   await c.reply(
-    msg(title('💳', 'امور مالی'), row('💰 موجودی قابل استفاده', `<b>${formatUsdt(bal.main)}</b>`), 'یک گزینه را انتخاب کنید 👇'),
+    msg(title('💳', 'امور مالی'), row('💰 موجودی قابل استفاده', `<b>${usdtFa(bal.main)}</b>`), 'یک گزینه را انتخاب کنید 👇'),
     { reply_markup: financeKb() },
   );
 }
@@ -59,14 +59,14 @@ async function finance(c) {
 async function showBalance(c) {
   await releaseMine(c);
   await c.reply(balanceText(await balances(c.user.id)), {
-    reply_markup: ikb([[['🔄 به‌روزرسانی', 'uB:refresh']], [['📑 سوابق تراکنش', 'uH:0']]]),
+    reply_markup: ikb([[['🔄 به‌روزرسانی', 'uB:refresh']], [['🧾 تراکنش‌ها', 'uH:0']]]),
   });
 }
 
 async function refreshBalance(c) {
   await c.toast('🔄 به‌روز شد');
   await c.show(balanceText(await balances(c.user.id)), {
-    reply_markup: ikb([[['🔄 به‌روزرسانی', 'uB:refresh']], [['📑 سوابق تراکنش', 'uH:0']]]),
+    reply_markup: ikb([[['🔄 به‌روزرسانی', 'uB:refresh']], [['🧾 تراکنش‌ها', 'uH:0']]]),
   });
 }
 
@@ -79,12 +79,12 @@ export async function historyView(userId, page, prefix, backRow = null) {
   const lines = rows.map((r) => {
     const sign = r.amount > 0 ? '🟢 +' : '🔴 −';
     const where = r.account_kind === 'main' ? '' : r.account_kind === 'locked' ? ' (رزرو)' : ' (در انتظار)';
-    return `${sign}<b>${formatUsdt(Math.abs(r.amount))}</b>${where}\n      ${TX_LABELS[r.kind] || esc(r.kind)} · ${faDateTime(r.created_at)}`;
+    return `${sign}<b>${usdtFa(Math.abs(r.amount))}</b>${where}\n      ${TX_LABELS[r.kind] || esc(r.kind)} | ${faDateTime(r.created_at)}`;
   });
   const text = msg(
-    title('📑', 'سوابق تراکنش'),
+    title('🧾', 'تراکنش‌ها'),
     lines.length ? lines.join('\n\n') : '📭 هنوز تراکنشی ثبت نشده است.',
-    total ? hint(`مجموع ${total} ردیف`) : null,
+    total ? hint(`مجموع ${fa(total)} تراکنش`) : null,
   );
   return { text, extra: { reply_markup: ikb([pagerRow(prefix, p, pages), backRow]) } };
 }
@@ -104,13 +104,13 @@ async function showHistory(c, page = 0) {
 async function transferStart(c) {
   const bal = await balances(c.user.id);
   if (bal.main <= 0) {
-    await c.reply(msg(title('💸', 'انتقال وجه'), '😕 موجودی قابل انتقال ندارید.', row('💰 موجودی', formatUsdt(bal.main))), { reply_markup: financeKb() });
+    await c.reply(msg(title('🔁', 'انتقال وجه'), '😕 موجودی قابل انتقال ندارید.', row('💰 موجودی', usdtFa(bal.main))), { reply_markup: financeKb() });
     return;
   }
   await c.setState('transfer.recipient', {});
   await c.reply(
     msg(
-      title('💸', 'انتقال وجه'),
+      title('🔁', 'انتقال وجه'),
       '👤 گیرنده را مشخص کنید:',
       ['• آیدی عددی کاربر را بفرستید', '• یا یوزرنیم او (مثل @username)', '• یا با دکمه زیر از مخاطبین انتخاب کنید'].join('\n'),
       hint('گیرنده باید قبلاً ربات را استارت کرده باشد.'),
@@ -144,14 +144,14 @@ async function transferRecipient(c) {
   await c.setState('transfer.amount', { to: recipient.tg_id });
   await c.reply(
     msg(
-      title('💸', 'انتقال وجه'),
+      title('🔁', 'انتقال وجه'),
       [
         row('👤 گیرنده', `<b>${esc(fullName(recipient))}</b>`, ''),
         row('🔗 یوزرنیم', esc(atUsername(recipient.username)), ''),
         row('🆔 آیدی', `<code>${recipient.tg_id}</code>`, ''),
       ].join('\n'),
-      row('💰 موجودی قابل انتقال', `<b>${formatUsdt(bal.main)}</b>`),
-      min > 0 ? row('📉 حداقل انتقال', formatUsdt(min)) : null,
+      row('💰 موجودی قابل انتقال', `<b>${usdtFa(bal.main)}</b>`),
+      min > 0 ? row('📉 حداقل انتقال', usdtFa(min)) : null,
       '✍️ مبلغ انتقال را به USDT وارد کنید:',
       hint('مثال: 2.5'),
     ),
@@ -175,22 +175,22 @@ async function transferAmount(c) {
     return;
   }
   if (min > 0 && amount < min) {
-    await c.reply(`📉 حداقل مبلغ انتقال ${formatUsdt(min)} است. مبلغ بیشتری وارد کنید.`);
+    await c.reply(`📉 حداقل مبلغ انتقال ${usdtFa(min)} است. مبلغ بیشتری وارد کنید.`);
     return;
   }
   if (amount > bal.main) {
-    await c.reply(msg('😕 موجودی کافی نیست.', row('💰 موجودی شما', formatUsdt(bal.main)), 'مبلغ کمتری وارد کنید.'));
+    await c.reply(msg('😕 موجودی کافی نیست.', row('💰 موجودی شما', usdtFa(bal.main)), 'مبلغ کمتری وارد کنید.'));
     return;
   }
   await c.setState('transfer.confirm', { to: recipient.tg_id, amount, key: `transfer:${c.user.tg_id}:${crypto.randomUUID()}` });
   await c.reply(
     msg(
-      title('🧾', 'تایید انتقال'),
+      title('🔁', 'تایید انتقال'),
       [
         row('👤 گیرنده', `<b>${esc(fullName(recipient))}</b> (${esc(atUsername(recipient.username))})`, ''),
         row('🆔 آیدی', `<code>${recipient.tg_id}</code>`, ''),
-        row('💵 مبلغ', `<b>${formatUsdt(amount)}</b>`, ''),
-        row('💰 موجودی بعد از انتقال', formatUsdt(bal.main - amount), ''),
+        row('💵 مبلغ', `<b>${usdtFa(amount)}</b>`, ''),
+        row('💰 موجودی بعد از انتقال', usdtFa(bal.main - amount), ''),
       ].join('\n'),
       '❓ آیا انتقال را تایید می‌کنید؟',
     ),
@@ -223,15 +223,15 @@ async function transferConfirm(c, [answer]) {
   await c.show(
     msg(
       title('✅', 'انتقال انجام شد'),
-      [row('💵 مبلغ', `<b>${formatUsdt(data.amount)}</b>`), row('👤 به', `${esc(fullName(recipient))} (<code>${recipient.tg_id}</code>)`), row('💰 موجودی فعلی', formatUsdt(bal.main))].join('\n'),
+      [row('💵 مبلغ', `<b>${usdtFa(data.amount)}</b>`), row('👤 به', `${esc(fullName(recipient))} (<code>${recipient.tg_id}</code>)`), row('💰 موجودی فعلی', usdtFa(bal.main))].join('\n'),
     ),
   );
   await showMain(c);
   await c.io.trySend(
     recipient.tg_id,
     msg(
-      title('💸', 'واریز به کیف پول'),
-      [row('💵 مبلغ', `<b>${formatUsdt(data.amount)}</b>`), row('👤 از طرف', `${esc(fullName(c.user))} (<code>${c.user.tg_id}</code>)`)].join('\n'),
+      title('💰', 'واریز به کیف پول'),
+      [row('💵 مبلغ', `<b>${usdtFa(data.amount)}</b>`), row('👤 از طرف', `${esc(fullName(c.user))} (<code>${c.user.tg_id}</code>)`)].join('\n'),
     ),
   );
 }
@@ -245,7 +245,7 @@ async function rateBoard(c) {
   for (const code of JOIN_TYPES) {
     const ad = AD_TYPES[code];
     const rates = await getSetting('publisher.rate', { adType: code });
-    const lines = tiers.filter((t) => t in rates).map((t) => `${t === mine ? '👉' : '▫️'} ${esc(t)}: <b>${formatUsdt(rates[t])}</b>`);
+    const lines = tiers.filter((t) => t in rates).map((t) => `${t === mine ? '👉' : '▫️'} ${esc(t)}: <b>${usdtFa(rates[t])}</b>`);
     if (lines.length) blocks.push(`${ad.emoji} <b>${ad.label}</b> <i>(${ad.unit})</i>\n${lines.join('\n')}`);
   }
   await c.reply(

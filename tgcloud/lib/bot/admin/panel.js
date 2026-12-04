@@ -12,7 +12,7 @@ export async function homeView(c) {
   const [pending, mediaPending] = await Promise.all([countPending(), countPendingMedia()]);
   const rows = [
     [[`🗂 بررسی رسانه‌ها${mediaPending ? ` (${mediaPending})` : ''}`, 'Amq', mediaPending ? 'primary' : undefined], ['📣 کمپین‌ها', 'Acp']],
-    [['📈 گزارش جذب نمایش‌دهنده', 'Aacq'], ['🛡 صف پروکسی', 'Axq']],
+    [['📈 گزارش جذب نمایش‌دهنده', 'Aacq']],
     [['⚙️ تنظیمات کل', 'As:global:-'], ['📦 نوع تبلیغ', 'Aat']],
     [['🎯 تنظیمات کمپین', 'Ac'], [`🏦 درخواست‌ها${pending ? ` (${pending})` : ''}`, 'Ap:0']],
     [['🔎 جستجوی کاربر', 'Asr'], ['📋 لیست کاربران', 'Al:0']],

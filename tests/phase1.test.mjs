@@ -95,6 +95,7 @@ const members = new Map(); // `${chat}:${user}` → status
 const since = (mark) => api.__calls.slice(mark);
 const texts = (calls) => calls.map((c) => c.params.text || c.params.caption).filter(Boolean).join('\n----\n');
 const toChat = (calls, id) => calls.filter((c) => c.params.chat_id === id);
+const inlineData = (calls) => calls.flatMap((c) => (c.params.reply_markup?.inline_keyboard || []).flat().map((b) => b.callback_data)).filter(Boolean);
 const toast = (calls) => calls.find((c) => c.method === 'answerCallbackQuery')?.params.text || '';
 
 async function send(from, text) {
@@ -222,13 +223,12 @@ test('media: channel registration needs the bot as admin; bots and proxies; dupl
   const bot = await get(`SELECT * FROM media WHERE kind = 'bot'`);
   assert.equal(bot.declared_users, 50000);
   assert.match(bot.api_key, /^[0-9a-f]{64}$/);
-  // a proxy
-  await press(ALI, 'mdA:proxy');
-  await send(ALI, 'proxy.example.com');
-  await send(ALI, '1000');
-  await press(ALI, 'mdC:0');
-  const list = texts(await send(ALI, B.MEDIA));
-  for (const s of ['Ali Channel', '@my_shop_bot', 'proxy.example.com', 'در حال بررسی']) assert.ok(list.includes(s), `media list missing ${s}`);
+  // proxy servers can no longer be registered
+  const menu = await send(ALI, B.MEDIA);
+  assert.ok(!inlineData(menu).includes('mdA:proxy'));
+  assert.match(toast(await press(ALI, 'mdA:proxy')), /منقضی/);
+  const list = texts(menu);
+  for (const s of ['Ali Channel', '@my_shop_bot', 'در حال بررسی']) assert.ok(list.includes(s), `media list missing ${s}`);
   // the category button is single-use
   assert.match(toast(await press(ALI, 'mdC:0')), /منقضی/);
 });
@@ -258,11 +258,11 @@ test('review: reject with a reason; founding slots are never exceeded', async ()
   assert.equal(ali.publisher_tier, 'معمولی');
   assert.match(texts(await send(ALI, B.PROFILE)), /مؤسس/);
   // Sara's next approved media cannot take a second founding slot
-  await press(SARA, 'mdA:proxy');
-  await send(SARA, '1.2.3.4');
+  await press(SARA, 'mdA:bot');
+  await send(SARA, '@sara_shop_bot');
   await send(SARA, '10');
   await press(SARA, 'mdC:0');
-  const m3 = await get(`SELECT * FROM media WHERE kind = 'proxy'`);
+  const m3 = await get(`SELECT * FROM media WHERE kind = 'bot' AND username = 'sara_shop_bot'`);
   const ok = await press(OWNER, `Ama:${m3.id}`);
   assert.doesNotMatch(texts(toChat(ok, SARA.id)), /مؤسس/);
   assert.equal((await userOf(SARA)).is_founding, false);
@@ -602,30 +602,19 @@ test('update 2: daily post — copy mode, late post fails, on-time post is paid 
   assert.ok(g);
 });
 
-test('update 2: proxy — admin assigns, owner reports after the window, admin pays and the order closes', async () => {
+test('proxy sponsorship is gone: no admin queue, no admin order, bridge refuses it, setting hidden', async () => {
   await send(OWNER, '/start');
-  await send(SARA, '/start');
-  await setSetting('proxy.payout', '0.1');
-  const sara = await userOf(SARA);
-  await run(`INSERT INTO media (owner_user_id, kind, title, status, declared_users) VALUES (:u, 'proxy', 'srv', 'approved', 9000)`, { u: sara.id });
-  const media = await get(`SELECT * FROM media WHERE kind = 'proxy'`);
-  const now = Math.floor(Date.now() / 1000);
-  const x = await network.createCampaign({
-    chatId: ADV_CHAN.id, username: 'advchan', title: 'Advertiser', quota: 1, adType: 'proxy', adminTgId: OWNER.id,
-    startsAt: now + 60, endsAt: now + 7200, meta: { username: 'advchan', thousands: 5, hours: 2 },
-  });
-  const assigned = await press(OWNER, `Axa:${x.id}:${media.id}`);
-  assert.match(texts(toChat(assigned, SARA.id)), /MTProxybot/, JSON.stringify(assigned));
-  const pl = await get('SELECT * FROM placements');
-  assert.match(toast(await press(SARA, `px:${pl.id}`)), /بعد از پایان/);
-  await run('UPDATE net_campaigns SET ends_at = :t WHERE id = :id', { t: now - 10, id: x.id });
-  await press(SARA, `px:${pl.id}`);
-  assert.equal((await get('SELECT status FROM placements')).status, 'reported');
-  const before = await bal(SARA);
-  await press(OWNER, `Axf:${pl.id}:ok`);
-  assert.equal((await bal(SARA)).main - before.main, 1_000_000); // 0.1 × 5 × 2
-  assert.equal((await network.getCampaign(x.id)).status, 'done');
-  assert.match(toast(await press(OWNER, `Axf:${pl.id}:ok`)), /قبلاً/);
+  const panel = await send(OWNER, B.ADMIN);
+  assert.ok(!inlineData(panel).includes('Axq'));
+  const kinds = await press(OWNER, 'Acn');
+  assert.ok(inlineData(kinds).length && !inlineData(kinds).includes('Act:proxy'));
+  await setSetting('bridge.peer_url', 'RoshaAgencybot');
+  const text = await bridge.encode('/bridge/campaign/upsert', { id: 777, ad_type: 'proxy', title: 'P', quota: 1, status: 'running', username: 'x', meta: {} }, '');
+  const out = await handleMessage({ message_id: 1, from: { id: 65, is_bot: true, first_name: 'Rosha', username: 'RoshaAgencybot' }, chat: { id: 65, type: 'private' }, date: 0, text }, {});
+  assert.equal(out.bridge, 'bad');
+  assert.ok(!(await get('SELECT * FROM net_campaigns WHERE ext_id = 777')));
+  const { keysForScope, GLOBAL } = await import('../tgcloud/lib/core/settings_registry.js');
+  assert.ok(!keysForScope(GLOBAL).some((d) => d.key === 'proxy.payout'));
 });
 
 test('update 2: uploader links for bots, and the next link is sent when a join campaign ends', async () => {

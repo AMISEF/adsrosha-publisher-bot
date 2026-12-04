@@ -7,9 +7,8 @@ import { gradeOf } from '../../core/phase1.js';
 import { parseJson } from '../../services/db.js';
 import { KIND_ICON, approvedOf } from '../../services/media.js';
 import {
-  PlacementError, eligibleChannels, gradeLists, instructions, openCampaigns, payoutRate, placementsOf, postLink, proxyInstructions, proxyReport, reserve,
+  PlacementError, eligibleChannels, gradeLists, instructions, openCampaigns, payoutRate, postLink, reserve,
 } from '../../services/placements.js';
-import { notifyAdminsText } from '../notify.js';
 import { getCampaign, inviteLinkFor, payoutFor, publisherStats, running, topWeek } from '../../services/network.js';
 import { balances } from '../../services/wallet.js';
 import { B, PRIMARY, SUCCESS, ikb, msg, quote, row, steps, title } from '../ui.js';
@@ -48,11 +47,6 @@ async function hubView(c) {
     lines.push(`📥 آپلودری: <b>${fa(n)}</b> تبلیغ`);
     rows.push([[`📥 آپلودری (${fa(n)})`, 'as:uploader', n ? PRIMARY : undefined]]);
   }
-  if (kinds.has('proxy')) {
-    const n = (await placementsOf(c.user.id, ['reserved', 'reported'], 'proxy')).length;
-    lines.push(`🛡 سفارش پروکسی من: <b>${fa(n)}</b>`);
-    rows.push([[`🛡 سفارش‌های پروکسی (${fa(n)})`, 'as:proxy']]);
-  }
   return { text: msg(title('🔥', 'تبلیغ‌های فعال'), lines.join('\n'), quote('یک بخش را انتخاب کنید.')), extra: { reply_markup: ikb(rows) } };
 }
 
@@ -75,7 +69,6 @@ async function section(c, [kind]) {
   await c.toast();
   if (JOIN_TYPES.includes(kind)) return joinList(c, kind);
   if (kind === 'view' || kind === 'daily') return postList(c, kind);
-  if (kind === 'proxy') return proxyJobs(c);
   return null;
 }
 
@@ -182,35 +175,6 @@ async function takePost(c, [cid, mid]) {
   await c.reply(msg(title('📌', 'تبلیغ برای شما ثبت شد'), await instructions(camp, media), quote('انتشار خودکار تشخیص داده می‌شود؛ بعد از انتشار پیام تایید می‌گیرید.')));
 }
 
-async function proxyJobs(c) {
-  const jobs = await placementsOf(c.user.id, ['reserved', 'reported'], 'proxy');
-  if (!jobs.length) {
-    await c.show(msg(title('🛡', 'سفارش‌های پروکسی'), 'سفارشی به شما سپرده نشده. سفارش‌ها را تیم روشا به سرورها می‌سپارد.'), { reply_markup: ikb([[HUB]]) });
-    return;
-  }
-  await c.show(msg(title('🛡', 'سفارش‌های پروکسی شما')), { reply_markup: ikb([[HUB]]) });
-  for (const p of jobs) {
-    const camp = { ...p, id: p.campaign_id };
-    const done = p.status === 'reported';
-    await c.reply(
-      proxyInstructions(camp) + (done ? '\n\n⏳ <i>گزارش شما ثبت شده؛ منتظر تایید تیم.</i>' : ''),
-      done ? {} : { reply_markup: ikb([[['✅ انجام شد', `px:${p.id}`, SUCCESS]]]) },
-    );
-  }
-}
-
-async function proxyDone(c, [pid]) {
-  let camp;
-  try {
-    camp = await proxyReport(Number(pid), c.user.id);
-  } catch (e) {
-    if (e instanceof PlacementError) return c.toast(e.message, true);
-    throw e;
-  }
-  await notifyAdminsText(c.io, `🛡 سفارش پروکسی #${camp.id} انجام شده اعلام شد؛ منتظر تایید است. /admin`);
-  await c.toast('✅ ثبت شد؛ بعد از تایید تیم درآمدتان واریز می‌شود.', true);
-}
-
 async function adStatus(c) {
   const [s, bal] = await Promise.all([publisherStats(c.user.id), balances(c.user.id)]);
   const stay = s.total ? 100 - percent(s.lefts, s.total) : 100;
@@ -226,7 +190,7 @@ async function adStatus(c) {
 async function top(c) {
   const rows = await topWeek(10);
   if (!rows.length) {
-    await c.reply(msg(title('🏆', 'برترین‌های هفته'), 'این هفته هنوز رتبه‌بندی‌ای نداریم. اولین نفر باشید!'));
+    await c.reply(msg(title('🏆', 'نفرات برتر'), 'این هفته هنوز رتبه‌بندی‌ای نداریم. اولین نفر باشید!'));
     return;
   }
   const lines = rows.map((r, i) => {
@@ -235,7 +199,7 @@ async function top(c) {
     const me = r.id === c.user.id ? ' ← شما' : '';
     return `${medal} ${masked} | <b>${fa(Number(r.n))}</b> عضو${me}`;
   });
-  await c.reply(msg(title('🏆', 'برترین‌های هفته'), lines.join('\n')));
+  await c.reply(msg(title('🏆', 'نفرات برتر'), lines.join('\n')));
 }
 
 async function toolbox(c) {
@@ -271,7 +235,6 @@ export function register(r) {
   r.callback('ah', hub);
   r.callback('as', section);
   r.callback('rs', takePost);
-  r.callback('px', proxyDone);
   r.button(B.AD_STATUS, adStatus);
   r.button(B.TOP, top);
   r.button(B.TOOLBOX, toolbox);

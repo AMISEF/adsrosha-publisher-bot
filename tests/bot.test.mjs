@@ -271,14 +271,18 @@ test('withdraw: request holds funds, admins notified, approve pays out with fee'
   await wallet.adminAdjust({ adminTgId: OWNER.id, user: await users.getByTgId(ALI.id), amount: 30_000_000, reason: 'x', idempotencyKey: 'k' });
 
   const s = await send(ALI, B.WITHDRAW);
-  assert.ok(inlineData(s).includes('uW:net:tron'));
+  // currency first (tether or tron), then the tether network: BEP20 before TRC20
+  assert.deepEqual(inlineData(s), ['uW:cur:usdt', 'uW:cur:trx']);
+  const nets = await press(ALI, 'uW:cur:usdt');
+  assert.deepEqual(inlineData(nets), ['uW:net:bep20', 'uW:net:tron']);
+  assert.match(texts(nets), /Binance Smart Chain \(BEP20\)/);
   await press(ALI, 'uW:net:tron');
   assert.match(texts(await send(ALI, 'not-an-address')), /معتبر نیست/);
   await send(ALI, 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE');
   assert.match(texts(await send(ALI, '3')), /حداقل برداشت/);
   assert.match(texts(await send(ALI, '50')), /موجودی کافی نیست/);
   const conf = await send(ALI, '10');
-  assert.match(texts(conf), /9.00 USDT/); // receives amount - fee
+  assert.match(texts(conf), /۹٫۰۰ تتر/); // receives amount - fee
   const done = await press(ALI, 'uW:ok');
   assert.match(texts(done), /درخواست برداشت ثبت شد/);
   assert.equal(toChat(done, OWNER.id).length, 1);
@@ -437,4 +441,34 @@ test('test mode records calls instead of sending', async () => {
   assert.equal(api.__calls.length, mark, 'nothing may reach the real api in test mode');
   assert.equal(calls[0].method, 'sendPhoto');
   assert.match(calls[0].caption, /خوش آمدید/);
+});
+
+test('withdraw in TRX: tron address, paid at the day rate, fee from its own settings', async () => {
+  await send(OWNER, '/start');
+  await send(ALI, '/start');
+  await setSetting('withdraw.min.trx', '5');
+  await setSetting('withdraw.fee.trx', '1');
+  await wallet.adminAdjust({ adminTgId: OWNER.id, user: await users.getByTgId(ALI.id), amount: 30_000_000, reason: 'x', idempotencyKey: 'k-trx' });
+  await send(ALI, B.WITHDRAW);
+  const step = await press(ALI, 'uW:cur:trx');
+  assert.match(texts(step), /ترون \(TRX\)/);
+  assert.match(texts(step), /نرخ روز/);
+  assert.match(texts(await send(ALI, '0x' + 'a'.repeat(40))), /معتبر نیست/); // BEP20 address refused
+  await send(ALI, 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE');
+  const conf = await send(ALI, '10');
+  assert.match(texts(conf), /معادل/);
+  await press(ALI, 'uW:ok');
+  const [req] = await payments.listPending();
+  assert.equal(req.network, 'trx');
+  assert.equal(req.amount, 10_000_000);
+  assert.equal(req.fee, 1_000_000);
+});
+
+test('menus: finance has no rate board or my requests; top is renamed; keyboard can be hidden', async () => {
+  await send(ALI, '/start');
+  const fin = await send(ALI, B.FINANCE);
+  const kb = fin.flatMap((c) => (c.params.reply_markup?.keyboard || []).flat().map((b) => b.text));
+  assert.ok(kb.includes(B.WITHDRAW) && !kb.includes('📈 نرخ‌ها') && !kb.includes('📋 درخواست‌های من'));
+  assert.equal(fin.find((c) => c.params.reply_markup?.keyboard)?.params.reply_markup.is_persistent, false);
+  assert.equal(B.TOP, '🏆 نفرات برتر');
 });

@@ -1,9 +1,9 @@
 // Deposit and withdrawal requests from the user side.
 
-import { NETWORKS, isValidAddress, isValidTxid } from '../../core/adtypes.js';
-import { esc } from '../../core/format.js';
+import { NETWORKS, WITHDRAW_COINS, isValidAddress, isValidTxid } from '../../core/adtypes.js';
+import { esc, usdtFa } from '../../core/format.js';
 import { InsufficientFunds } from '../../core/ledger_rules.js';
-import { MoneyError, formatUsdt, parseUsdt } from '../../core/money.js';
+import { MoneyError, parseUsdt } from '../../core/money.js';
 import { PaymentError, createDeposit, createWithdraw, txidUsed, userRequests } from '../../services/payments.js';
 import { getGlobals } from '../../services/settings.js';
 import { balances } from '../../services/wallet.js';
@@ -12,9 +12,9 @@ import { B, T, cancelKb, confirmKb, financeKb, hint, ikb, msg, row, title } from
 import { showMain } from './menu.js';
 
 const KEYS = [
-  'deposit.enabled', 'withdraw.enabled', 'network.tron.enabled', 'network.bep20.enabled',
-  'deposit.min.tron', 'deposit.min.bep20', 'withdraw.min.tron', 'withdraw.min.bep20',
-  'withdraw.fee.tron', 'withdraw.fee.bep20', 'deposit.address.tron', 'deposit.address.bep20',
+  'deposit.enabled', 'withdraw.enabled', 'network.tron.enabled', 'network.bep20.enabled', 'network.trx.enabled',
+  'deposit.min.tron', 'deposit.min.bep20', 'withdraw.min.tron', 'withdraw.min.bep20', 'withdraw.min.trx',
+  'withdraw.fee.tron', 'withdraw.fee.bep20', 'withdraw.fee.trx', 'deposit.address.tron', 'deposit.address.bep20',
 ];
 
 async function config() {
@@ -22,7 +22,9 @@ async function config() {
 }
 
 function networksFor(cfg, kind) {
-  return Object.keys(NETWORKS).filter((n) => cfg[`network.${n}.enabled`] && (kind === 'withdraw' || cfg[`deposit.address.${n}`]));
+  return Object.keys(NETWORKS).filter(
+    (n) => cfg[`network.${n}.enabled`] && (kind === 'withdraw' || (!NETWORKS[n].withdrawOnly && cfg[`deposit.address.${n}`])),
+  );
 }
 
 // ---------------------------------------------------------------- deposit
@@ -39,9 +41,9 @@ async function depositStart(c) {
     msg(
       title('💵', 'واریز وجه (شارژ کیف پول)'),
       'شبکه واریز USDT را انتخاب کنید 👇',
-      nets.map((n) => row(`🌐 ${NETWORKS[n].label}`, `حداقل ${formatUsdt(cfg[`deposit.min.${n}`])}`)).join('\n'),
+      nets.map((n) => row(`${NETWORKS[n].dot} ${NETWORKS[n].label}`, `حداقل ${usdtFa(cfg[`deposit.min.${n}`])}`)).join('\n'),
     ),
-    { reply_markup: ikb(nets.map((n) => [[`🌐 ${NETWORKS[n].label}`, `uD:net:${n}`]])) },
+    { reply_markup: ikb(nets.map((n) => [[`${NETWORKS[n].dot} ${NETWORKS[n].label}`, `uD:net:${n}`]])) },
   );
 }
 
@@ -61,7 +63,7 @@ async function depositNetwork(c, network) {
       [
         row('🪙 ارز', 'فقط USDT'),
         row('🌐 شبکه', `<b>${NETWORKS[network].short}</b>`),
-        min > 0 ? row('📉 حداقل واریز', formatUsdt(min)) : null,
+        min > 0 ? row('📉 حداقل واریز', usdtFa(min)) : null,
       ].filter(Boolean).join('\n'),
       '⚠️ فقط USDT و فقط روی همین شبکه واریز کنید؛ واریز اشتباه قابل بازگشت نیست.',
     ),
@@ -81,7 +83,7 @@ async function depositAmount(c) {
   const cfg = await config();
   const min = cfg[`deposit.min.${c.data.network}`];
   if (amount < min) {
-    await c.reply(`📉 حداقل واریز ${formatUsdt(min)} است. مبلغ درست را وارد کنید.`);
+    await c.reply(`📉 حداقل واریز ${usdtFa(min)} است. مبلغ درست را وارد کنید.`);
     return;
   }
   await c.setState('deposit.txid', { ...c.data, amount });
@@ -105,7 +107,7 @@ async function depositTxid(c) {
   await c.reply(
     msg(
       title('🧾', 'تایید درخواست واریز'),
-      [row('🌐 شبکه', NETWORKS[c.data.network].label), row('💵 مبلغ', `<b>${formatUsdt(c.data.amount)}</b>`), row('🔗 TXID', `<code>${esc(txid)}</code>`)].join('\n'),
+      [row('🌐 شبکه', NETWORKS[c.data.network].label), row('💵 مبلغ', `<b>${usdtFa(c.data.amount)}</b>`), row('🔗 TXID', `<code>${esc(txid)}</code>`)].join('\n'),
       '❓ اطلاعات درست است؟',
     ),
     { reply_markup: confirmKb('uD:ok', 'uD:no', '✅ ثبت درخواست') },
@@ -140,22 +142,38 @@ async function depositConfirm(c, answer) {
 async function withdrawStart(c) {
   const cfg = await config();
   const nets = networksFor(cfg, 'withdraw');
-  if (!cfg['withdraw.enabled'] || !nets.length) {
-    await c.reply(msg(title('🏧', 'برداشت وجه'), '🚧 برداشت در حال حاضر غیرفعال است.', hint('لطفاً بعداً دوباره سر بزنید.')));
+  const coins = Object.keys(WITHDRAW_COINS).filter((k) => WITHDRAW_COINS[k].networks.some((n) => nets.includes(n)));
+  if (!cfg['withdraw.enabled'] || !coins.length) {
+    await c.reply(msg(title('💸', 'برداشت وجه'), '🚧 برداشت در حال حاضر غیرفعال است.', hint('لطفاً بعداً دوباره سر بزنید.')));
     return;
   }
   const bal = await balances(c.user.id);
   await c.clearState();
   await c.reply(
     msg(
-      title('🏧', 'برداشت وجه'),
-      row('💰 موجودی قابل برداشت', `<b>${formatUsdt(bal.main)}</b>`),
-      nets
-        .map((n) => `🌐 <b>${NETWORKS[n].label}</b>\n      حداقل ${formatUsdt(cfg[`withdraw.min.${n}`])} · کارمزد ${formatUsdt(cfg[`withdraw.fee.${n}`])}`)
-        .join('\n'),
-      'شبکه برداشت را انتخاب کنید 👇',
+      title('💸', 'برداشت وجه'),
+      row('💰 موجودی قابل برداشت', `<b>${usdtFa(bal.main)}</b>`),
+      'برداشت به تتر باشد یا ترون؟ 👇',
     ),
-    { reply_markup: ikb(nets.map((n) => [[`🌐 ${NETWORKS[n].label}`, `uW:net:${n}`]])) },
+    { reply_markup: ikb([coins.map((k) => [WITHDRAW_COINS[k].label, `uW:cur:${k}`])]) },
+  );
+}
+
+async function withdrawCoin(c, coin) {
+  const cfg = await config();
+  const nets = networksFor(cfg, 'withdraw').filter((n) => (WITHDRAW_COINS[coin]?.networks || []).includes(n));
+  if (!cfg['withdraw.enabled'] || !nets.length) return c.toast('این ارز فعال نیست', true);
+  if (coin === 'trx') return withdrawNetwork(c, 'trx');
+  await c.toast();
+  // keep the coin's own order: BEP20 first, then TRC20
+  const ordered = WITHDRAW_COINS[coin].networks.filter((n) => nets.includes(n));
+  await c.show(
+    msg(
+      title('🟢', 'برداشت تتر (USDT)'),
+      ordered.map((n) => `${NETWORKS[n].dot} <b>${NETWORKS[n].label}</b>\n      حداقل ${usdtFa(cfg[`withdraw.min.${n}`])} | کارمزد ${usdtFa(cfg[`withdraw.fee.${n}`])}`).join('\n'),
+      'شبکه را انتخاب کنید 👇',
+    ),
+    { reply_markup: ikb(ordered.map((n) => [[`${NETWORKS[n].dot} ${NETWORKS[n].label}`, `uW:net:${n}`]])) },
   );
 }
 
@@ -164,11 +182,18 @@ async function withdrawNetwork(c, network) {
   if (!cfg['withdraw.enabled'] || !networksFor(cfg, 'withdraw').includes(network)) return c.toast('این شبکه فعال نیست', true);
   await c.toast();
   await c.setState('withdraw.address', { network });
-  await c.show(msg(title('🏧', `برداشت روی ${NETWORKS[network].label}`), `شبکه ${NETWORKS[network].short} انتخاب شد.`));
+  const trx = network === 'trx';
+  await c.show(
+    msg(
+      title(trx ? '🔴' : NETWORKS[network].dot, trx ? 'برداشت ترون (TRX)' : `برداشت تتر روی ${NETWORKS[network].label}`),
+      trx ? [row('📉 حداقل', usdtFa(cfg[`withdraw.min.trx`])), row('🧾 کارمزد', usdtFa(cfg[`withdraw.fee.trx`]))].join('\n') : null,
+      trx ? hint('مبلغ از موجودی تتری شما کم می‌شود و معادل آن با نرخ روز به ترون پرداخت می‌شود.') : null,
+    ),
+  );
   await c.reply(
     msg(
       '1️⃣ <b>آدرس کیف پول</b> مقصد را بفرستید:',
-      hint(network === 'tron' ? 'آدرس TRC20 با T شروع می‌شود (۳۴ کاراکتر).' : 'آدرس BEP20 با 0x شروع می‌شود (۴۲ کاراکتر).'),
+      hint(network === 'bep20' ? 'آدرس BEP20 با 0x شروع می‌شود (۴۲ کاراکتر).' : 'آدرس شبکه ترون با T شروع می‌شود (۳۴ کاراکتر).'),
     ),
     { reply_markup: cancelKb('آدرس کیف پول') },
   );
@@ -185,8 +210,8 @@ async function withdrawAddress(c) {
   await c.setState('withdraw.amount', { ...c.data, address });
   await c.reply(
     msg(
-      '2️⃣ <b>مبلغ برداشت</b> را به USDT وارد کنید:',
-      [row('💰 موجودی', formatUsdt(bal.main)), row('📉 حداقل', formatUsdt(cfg[`withdraw.min.${n}`])), row('🧾 کارمزد', formatUsdt(cfg[`withdraw.fee.${n}`]))].join('\n'),
+      n === 'trx' ? '2️⃣ <b>مبلغ برداشت</b> را به تتر وارد کنید (معادلش به ترون پرداخت می‌شود):' : '2️⃣ <b>مبلغ برداشت</b> را به USDT وارد کنید:',
+      [row('💰 موجودی', usdtFa(bal.main)), row('📉 حداقل', usdtFa(cfg[`withdraw.min.${n}`])), row('🧾 کارمزد', usdtFa(cfg[`withdraw.fee.${n}`]))].join('\n'),
       hint('کارمزد از همین مبلغ کسر می‌شود.'),
     ),
     { reply_markup: cancelKb('مبلغ برداشت') },
@@ -206,19 +231,19 @@ async function withdrawAmount(c) {
   const n = c.data.network;
   const min = cfg[`withdraw.min.${n}`];
   const fee = cfg[`withdraw.fee.${n}`];
-  if (amount < min) return c.reply(`📉 حداقل برداشت ${formatUsdt(min)} است.`);
-  if (amount <= fee) return c.reply(`⚠️ مبلغ باید بیشتر از کارمزد (${formatUsdt(fee)}) باشد.`);
-  if (amount > bal.main) return c.reply(msg('😕 موجودی کافی نیست.', row('💰 موجودی شما', formatUsdt(bal.main))));
+  if (amount < min) return c.reply(`📉 حداقل برداشت ${usdtFa(min)} است.`);
+  if (amount <= fee) return c.reply(`⚠️ مبلغ باید بیشتر از کارمزد (${usdtFa(fee)}) باشد.`);
+  if (amount > bal.main) return c.reply(msg('😕 موجودی کافی نیست.', row('💰 موجودی شما', usdtFa(bal.main))));
   await c.setState('withdraw.confirm', { ...c.data, amount, fee });
   await c.reply(
     msg(
       title('🧾', 'تایید درخواست برداشت'),
       [
-        row('🌐 شبکه', NETWORKS[n].label),
+        row(n === 'trx' ? '🪙 ارز' : '🌐 شبکه', NETWORKS[n].label),
         row('🏦 آدرس', `<code>${esc(c.data.address)}</code>`),
-        row('💵 مبلغ', `<b>${formatUsdt(amount)}</b>`),
-        row('🧾 کارمزد', formatUsdt(fee)),
-        row('📥 دریافتی شما', `<b>${formatUsdt(amount - fee)}</b>`),
+        row('💵 مبلغ', `<b>${usdtFa(amount)}</b>`),
+        row('🧾 کارمزد', usdtFa(fee)),
+        row('📥 دریافتی شما', n === 'trx' ? `<b>معادل ${usdtFa(amount - fee)}</b> به ترون، با نرخ روز` : `<b>${usdtFa(amount - fee)}</b>`),
       ].join('\n'),
       '⚠️ آدرس را با دقت بررسی کنید؛ انتقال به آدرس اشتباه قابل بازگشت نیست.',
       '❓ درخواست ثبت شود؟',
@@ -271,7 +296,7 @@ async function withdrawConfirm(c, answer) {
 async function myRequests(c) {
   const rows = await userRequests(c.user.id, 8);
   const lines = rows.map(
-    (r) => `${r.kind === 'deposit' ? '💵 واریز' : '🏧 برداشت'} <code>#${r.id}</code> · <b>${formatUsdt(r.amount)}</b>\n      ${STATUS[r.status] || r.status}`,
+    (r) => `${r.kind === 'deposit' ? '💰 واریز' : '💸 برداشت'} <code>#${r.id}</code> | <b>${usdtFa(r.amount)}</b>\n      ${STATUS[r.status] || r.status}`,
   );
   await c.reply(msg(title('🧾', 'درخواست‌های من'), lines.length ? lines.join('\n\n') : '📭 هنوز درخواستی ثبت نکرده‌اید.', hint('۸ درخواست آخر نمایش داده می‌شود.')), {
     reply_markup: financeKb(),
@@ -281,9 +306,9 @@ async function myRequests(c) {
 export function register(r) {
   r.button(B.DEPOSIT, depositStart);
   r.button(B.WITHDRAW, withdrawStart);
-  r.button(B.MY_REQUESTS, myRequests);
+  r.button(B.MY_REQUESTS, myRequests); // removed from the menu; kept for old keyboards
   r.callback('uD', (c, [a, b]) => (a === 'net' ? depositNetwork(c, b) : depositConfirm(c, a)));
-  r.callback('uW', (c, [a, b]) => (a === 'net' ? withdrawNetwork(c, b) : withdrawConfirm(c, a)));
+  r.callback('uW', (c, [a, b]) => (a === 'cur' ? withdrawCoin(c, b) : a === 'net' ? withdrawNetwork(c, b) : withdrawConfirm(c, a)));
   r.state('deposit.amount', depositAmount);
   r.state('deposit.txid', depositTxid);
   r.state('withdraw.address', withdrawAddress);
